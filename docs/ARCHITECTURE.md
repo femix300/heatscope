@@ -1,0 +1,685 @@
+# Architecture
+
+This document describes how HeatScope is structured, where code belongs, and which
+boundaries must not be crossed. It is prescriptive: new code follows it, and a change
+that needs to break a rule here changes this document in the same PR with the reason
+stated. API-level rules live in API_CONVENTIONS.md. Style rules live in
+CODING_STANDARDS.md.
+
+## System shape
+
+HeatScope is a modular monolith plus a separate background worker process.
+
+- One FastAPI application serving the HTTP API.
+- One Angular application serving the dashboard.
+- One PostgreSQL database with the PostGIS extension. Postgres is the source of
+  truth for users, areas, analysis jobs, results, monitoring rules, and alerts.
+- Redis as the Celery broker, result backend for task state only, cache, and rate
+  limit store. Redis is never the permanent store for anything a user can see. If
+  Redis is flushed, no user data is lost; at most, queued tasks need re-enqueueing
+  from job rows in Postgres.
+- A Celery worker process and a Celery Beat scheduler process, running the same
+  backend codebase as the API. They are separate processes, not separate services
+  with separate codebases.
+- Docker Compose runs all of the above locally with one command.
+
+Explicitly out of scope for v1: microservices, Kubernetes, a shared-package
+monorepo, an external identity provider, machine learning models, IoT ingestion,
+multi-tenant billing. Each of those solves a problem this project does not have.
+Adding one requires a written justification in the PR that introduces it.
+
+Why a modular monolith: the domain is one product with one database and one team
+of one. Module boundaries inside the codebase give the same separation of concerns
+as service boundaries, without network calls, distributed transactions, or
+deployment coordination between the parts. The worker is split out only because
+analysis jobs are CPU-bound and long-running, and must not block request handling.
+
+## Repository layout
+
+```
+heatscope/
+  backend/
+    app/
+      main.py                  app factory and composition root
+      core/
+        config.py              settings; the only module that reads os.environ
+        logging.py             structured JSON logging setup
+        errors.py              AppError hierarchy and error code catalogue
+        envelope.py            success and error response builders
+        security.py            password hashing, JWT issue and verification
+        pagination.py          page/limit parsing and pagination metadata
+        rate_limit.py          rate limit definitions and key functions
+        middleware.py          request id, security headers, request logging
+      modules/
+        auth/
+        users/
+        areas/
+        analyses/
+        monitoring/
+        alerts/
+        api_keys/
+      integrations/
+        weather/
+          provider.py          WeatherDataProvider protocol and shared types
+          open_meteo.py        OpenMeteoProvider
+          synthetic.py         SyntheticWeatherProvider
+          hybrid.py            HybridDataProvider
+        storage/
+          provider.py          StorageProvider protocol
+          local.py             LocalStorageProvider
+        email/
+          provider.py          EmailProvider protocol
+          console.py           development implementation that logs instead of sending
+      geospatial/
+        geometry.py            GeoJSON parsing and validation with Shapely
+        grid.py                grid cell generation in a projected CRS
+        classification.py      heat classification thresholds and assignment
+      workers/
+        celery_app.py          Celery application and queue configuration
+        tasks.py               task entry points; thin wrappers over services
+        schedule.py            Celery Beat schedule definitions
+      db/
+        session.py             engine and session factory
+        base.py                declarative base and shared column mixins
+        migrations/            Alembic environment and migration scripts
+    tests/
+      unit/
+      integration/
+      factories.py             test data factories shared by both suites
+    pyproject.toml
+    uv.lock
+  frontend/
+    src/app/
+      core/                    auth service, HTTP interceptors, route guards
+      features/
+        auth/
+        dashboard/
+        areas/
+        analyses/
+        monitoring/
+        alerts/
+      shared/                  components used by two or more features
+      api/                     generated client types from the OpenAPI spec
+    package.json
+    package-lock.json
+  docs/
+  tools/                       repository check scripts used by CI
+  docker-compose.yml
+  .env.example
+```
+
+Rules for the layout:
+
+- Backend feature code lives in `backend/app/modules/<feature>/`. There is no
+  top-level `services/`, `controllers/`, or `repositories/` folder collecting code
+  from every feature. Layer folders inside a module, not across the app.
+- Cross-cutting code shared by two or more modules lives in `core/` under a
+  specific name. There is no `utils.py`, `helpers.py`, or `common.py` anywhere.
+- Code that talks to an outside system lives in `integrations/` behind a protocol.
+  Vendor SDKs and vendor response shapes do not appear outside that folder.
+- Pure geospatial computation lives in `geospatial/`. It imports no FastAPI, no
+  SQLAlchemy, and no settings. It takes values and returns values, so it can be
+  unit tested without a database or an HTTP client.
+- Frontend feature folders mirror backend modules where the feature exists on both
+  sides. A component moves to `shared/` only when a second feature actually uses it.
+
+## Module grammar
+
+Every backend feature module has the same files, named for the feature. Example for
+the areas module:
+
+```
+modules/areas/
+  __init__.py
+  areas.router.py          HTTP routes and dependency wiring
+  areas.schemas.py         Pydantic request and response contracts
+  areas.service.py         business rules
+  areas.repository.py      persistence, behind a protocol
+  areas.models.py          SQLAlchemy models
+  areas.dependencies.py    FastAPI Depends providers for this module
+```
+
+A module only gets the files it needs. A module with no tables of its own has no
+`models.py`. A module with no HTTP surface (none exist today) has no `router.py`.
+Do not create empty files to complete the set.
+
+### Router layer
+
+Belongs here:
+
+- Route definitions: path, method, status code, response model, tags, summary.
+- Parsing and validating input through Pydantic schemas and typed parameters.
+- Authentication and role dependencies applied at router level.
+- Calling exactly one service method per handler in the normal case, then shaping
+  the result into the response envelope.
+- Translating nothing: errors raised by the service propagate to the central
+  exception handlers.
+
+Does not belong here:
+
+- Business rules, conditionals about domain state, or calculations.
+- Database queries, session handling, or transaction management.
+- Calls to external services.
+- Hand-built error responses. A handler never returns an error envelope directly
+  and never sets an error status code manually.
+
+### Schema layer
+
+Belongs here:
+
+- Pydantic models for request bodies, query parameters, and responses.
+- Field constraints: length limits, numeric ranges, enum values, format checks.
+- Alias configuration so JSON is camelCase while Python stays snake_case.
+- Response shaping: exactly the fields the API contract promises, nothing more.
+
+Does not belong here:
+
+- Database access or calls to services.
+- Business validation that needs stored state (for example, whether an area
+  belongs to the caller). That is a service concern. Schemas validate shape;
+  services validate meaning.
+- ORM models. A schema is never a SQLAlchemy model and never inherits from one.
+
+### Service layer
+
+Belongs here:
+
+- Business rules and use-case orchestration: ownership checks, state transitions,
+  limit enforcement, deduplication decisions, alert triggering decisions.
+- Coordination across repositories and integrations within one use case.
+- Raising typed `AppError` subclasses with catalogue codes when a rule is broken.
+- Transaction boundaries: the service decides what must succeed or fail together.
+
+Does not belong here:
+
+- FastAPI types (`Request`, `Response`, `Depends`, HTTP status codes). A service
+  does not know it is being called over HTTP.
+- SQLAlchemy sessions, queries, or ORM model construction for persistence. The
+  service talks to repository protocols.
+- HTTP calls to external services. Those go through integration protocols.
+- Reading settings directly for values that should be injected. Services receive
+  the configuration values they need as constructor arguments, so tests can pass
+  different limits without touching the environment.
+
+Services receive their dependencies through the constructor: repository protocols,
+integration protocols, a clock where time matters, and plain configuration values.
+This is what makes hand-written fakes in unit tests possible.
+
+### Repository layer
+
+Belongs here:
+
+- All SQLAlchemy queries for the module's tables, and only those queries.
+- Mapping between ORM rows and the plain objects or dataclasses the service uses.
+- Query-level concerns: indexes assumed, eager loading, ordering, pagination
+  applied at the database, PostGIS spatial predicates.
+
+Does not belong here:
+
+- Business rules. A repository does not decide whether an operation is allowed;
+  it executes the read or write it was asked for.
+- HTTP concepts, envelope building, or error codes meant for clients. A missing
+  row is returned as `None` or raised as a domain-level not-found that the service
+  translates; the repository does not invent API responses.
+- Cross-module joins that reach into another module's tables directly. If a use
+  case needs data from two modules, the service calls both repositories.
+
+Each repository is defined as a `Protocol` with a SQLAlchemy implementation beside
+it. Unit tests implement the protocol with an in-memory fake. The protocol lists
+only the methods the service actually calls; it is not a generic CRUD interface.
+
+### Model layer
+
+Belongs here:
+
+- SQLAlchemy table definitions: columns, types, constraints, indexes, foreign keys
+  with explicit delete behaviour, PostGIS geometry columns with SRID.
+- Database-level invariants that must hold regardless of application code:
+  uniqueness constraints, check constraints, not-null.
+
+Does not belong here:
+
+- Business logic methods that need other tables or external state.
+- Serialisation to API JSON. That is the schema layer's job. ORM models are never
+  returned from a router, directly or nested inside a response.
+
+### Integration layer
+
+Belongs here:
+
+- One folder per external concern (weather, storage, email), each with a protocol
+  defining what the rest of the system needs, and implementations per vendor or
+  strategy.
+- Translation between vendor shapes and internal types. Timeouts, retries with
+  bounded backoff, and vendor error mapping to internal error types.
+- Caching of vendor responses where the caching rules below allow it.
+
+Does not belong here:
+
+- Business decisions. A provider returns normalised data; whether that data
+  breaches a monitoring threshold is a service decision.
+- Leaked vendor types. Nothing outside `integrations/weather/` imports an
+  Open-Meteo response model.
+
+### Worker layer
+
+Belongs here:
+
+- Celery application configuration, queue names, Beat schedule.
+- Task functions that are thin wrappers: load identifiers from the task payload,
+  construct the service with real dependencies, call it, record the outcome.
+
+Does not belong here:
+
+- Business logic duplicated from services. The monitoring evaluation that runs on
+  a schedule is the same service method the API would call; the task only triggers
+  it.
+- Large payloads. Tasks carry IDs, not geometries, result sets, or user records.
+  The worker loads current state from Postgres, which also makes retries safe.
+
+## Dependency rules
+
+1. Dependencies flow one way: router -> service -> repository -> database.
+   Integrations and geospatial code are called by services, never the reverse.
+2. A module may import from `core/`, `integrations/`, `geospatial/`, and `db/`.
+   A module must not import another module's internals. Cross-module interaction
+   goes through the other module's service, injected as a dependency, or through
+   identifiers passed between use cases. If two modules import each other, the
+   boundary is wrong and gets redesigned, not worked around.
+3. `core/` imports nothing from `modules/`, `integrations/`, or `workers/`.
+4. `geospatial/` imports only the standard library and geospatial libraries.
+5. Nothing imports from `workers/` except the Celery entry point and tests.
+6. No circular imports. Python will usually enforce this by failing; the fix is a
+   boundary change, never a deferred import inside a function to hide the cycle.
+7. Frontend: feature folders do not import from each other. Shared code lives in
+   `core/` (application-wide services) or `shared/` (reusable UI). The generated
+   API client in `api/` is imported by features; features never hand-write
+   envelope or error types.
+
+## Composition root
+
+`backend/app/main.py` is the single composition root for the API process. It:
+
+- Loads and validates settings. Invalid configuration stops startup with a clear
+  message; the app never starts half-configured.
+- Creates the database engine and session factory.
+- Constructs repositories, integration implementations, and services, and wires
+  them into routers through FastAPI dependency providers.
+- Installs middleware in the fixed order below and registers exception handlers.
+- Mounts operational endpoints (`/healthz`, `/readyz`) and the versioned API
+  router under `/api/v1`.
+
+The worker has its own small composition root in `workers/celery_app.py` that
+constructs the same services with the same implementations. Construction logic
+shared by both roots lives in one place so the API and worker cannot drift into
+different wiring.
+
+There is no dependency injection container or framework. Constructor injection plus
+FastAPI `Depends` is the whole mechanism. If wiring a new module takes more than a
+few lines in the composition root, the module probably has too many dependencies.
+
+## Middleware order and rationale
+
+Middleware runs in this fixed order for every request. Changing the order is an
+architecture change and updates this document in the same PR.
+
+1. **Request ID.** Reads `X-Request-Id` from the incoming request if present and
+   well-formed, otherwise generates a UUID. Stored on request state, echoed in the
+   response header, included in every log line and every response envelope. This
+   runs first so that even failures in later middleware are traceable.
+2. **Security headers.** Sets `X-Content-Type-Options: nosniff`,
+   `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, and
+   `Strict-Transport-Security` in production. Applied to error responses too,
+   which is why it sits near the outside.
+3. **CORS.** Allowlist of known frontend origins from settings. Never a wildcard
+   origin combined with credentials. Preflight requests are answered here and do
+   not reach routers or rate limiting.
+4. **Body size limit.** JSON bodies are capped (1 MB by default, from settings).
+   Oversized bodies are rejected before parsing, so a large payload cannot consume
+   memory in validation. File upload endpoints, when they exist, have their own
+   separate limits and do not use the JSON path.
+5. **Request logging.** One structured log line per request on completion: method,
+   path, status, duration, request ID, and authenticated user ID when present.
+   `Authorization` and `Cookie` headers are never logged. Query strings are logged
+   only after redacting known sensitive parameter names.
+6. **Rate limiting.** Per-IP limits for unauthenticated traffic and per-user limits
+   for authenticated traffic, with stricter buckets for auth endpoints and analysis
+   submission (see API_CONVENTIONS.md for the numbers). Runs after authentication
+   context is resolvable and before routing does real work.
+7. **Routers.** The `/api/v1` business routes and the unversioned operational
+   routes.
+8. **Exception handlers.** Registered for `AppError`, validation failures, and
+   unhandled exceptions. This is the only place errors become HTTP responses. It
+   is conceptually last: anything raised inside routing or services lands here.
+
+Authentication itself is a FastAPI dependency, not middleware, because which routes
+are public is a routing decision. Default deny: a route requires authentication
+unless it is explicitly marked public in the router, and public routes are listed
+in the security review checklist for the PR that adds one.
+
+## Request lifecycle walkthrough
+
+A request to create an area, end to end:
+
+1. The Angular client sends `POST /api/v1/areas` with a bearer access token and a
+   JSON body containing a name and a GeoJSON polygon.
+2. Request ID middleware assigns or propagates the ID. Security headers and CORS
+   are applied. The body size limit passes. Rate limiting checks the user's bucket.
+3. The areas router matches. The authentication dependency verifies the JWT
+   signature, issuer, audience, and expiry, and produces the current user. A
+   missing or invalid token stops here with 401; the handler never runs.
+4. Pydantic validates the body against the create-area schema. A malformed body
+   stops here with 400 and field-level details.
+5. The handler calls the areas service with the validated input and the current
+   user's ID. The handler contains no further logic.
+6. The service validates the geometry through the geospatial layer (valid polygon,
+   vertex and area limits), checks the user's area count limit, and asks the
+   repository to persist the area. Any rule failure raises a typed `AppError`.
+7. The repository inserts the row with the geometry stored as PostGIS
+   `geometry(Polygon, 4326)` and returns the stored record.
+8. The service returns the result. The router shapes it through the response schema
+   and wraps it in the success envelope with status 201.
+9. Request logging emits one line with the request ID, path, status, and duration.
+10. If any step raised an `AppError`, the exception handler builds the error
+    envelope instead, with the same request ID. Unhandled exceptions become a 500
+    with code `INTERNAL_ERROR` and no internal detail in the body; the full
+    traceback goes to the logs under the same request ID.
+
+## Async analysis pipeline
+
+Analysis is the core use case and the reason the worker exists. The pipeline is a
+persisted job, not a fire-and-forget task.
+
+### Submission
+
+1. `POST /api/v1/analyses` validates the request, resolves the area (which must
+   belong to the caller), and checks submission limits.
+2. The service inserts an analysis row in state `QUEUED` with the full request
+   configuration: area, date range, resolution, data mode, idempotency key if
+   supplied, and the synthetic seed derived deterministically from the
+   configuration.
+3. The service enqueues the Celery task carrying only the analysis ID, then
+   returns 202 with the job representation. The row is committed before the task
+   is enqueued, so a worker can never pick up a task for a job that does not exist
+   yet. If enqueueing fails after the commit, the row remains `QUEUED` and a
+   periodic sweeper re-enqueues stale queued jobs; the client still received a job
+   ID it can poll.
+4. A repeated submission with the same idempotency key and the same configuration
+   returns the original job instead of creating a second one. The same key with a
+   different configuration is a 409 conflict. See API_CONVENTIONS.md.
+
+### Execution stages
+
+The worker runs these stages in order, updating progress on the job row as it goes.
+Each stage is a function in the service or geospatial layer that can be unit tested
+without Celery.
+
+1. **Claim.** Transition `QUEUED -> RUNNING` with a conditional update that only
+   succeeds from `QUEUED` (or from a stale `RUNNING` whose heartbeat has expired).
+   This is what prevents two workers, or a retry racing the original, from running
+   the same job twice.
+2. **Load and validate.** Load the analysis and its area. Re-validate the stored
+   geometry; stored data is not assumed valid forever.
+3. **Generate grid.** Build grid cells over the polygon at the requested
+   resolution, in a projected CRS, capped at the maximum cell count. Progress: 20%.
+4. **Fetch weather.** Call the configured provider for the date range and the
+   area's bounding region. External calls have explicit timeouts. Progress: 50%.
+5. **Apply synthetic variation** when the data mode requires it, using the stored
+   seed so a retry reproduces identical cells. Progress: 65%.
+6. **Compute statistics and classification.** Mean, minimum, maximum, and the
+   heat classification per cell and for the area overall. Progress: 80%.
+7. **Persist results.** Replace any previous cells for this analysis and write the
+   new cells, summary statistics, and provenance in one transaction. Replacing
+   rather than appending is what makes a retry after a partial failure safe.
+   Progress: 95%.
+8. **Complete.** Transition to `SUCCEEDED` with completion timestamp. Progress:
+   100%.
+
+On failure, the job records the error code, a safe message, and the stage that
+failed. Transient provider failures retry with bounded exponential backoff (three
+attempts maximum, recorded in `retry_count`). Validation failures and limit
+violations do not retry; retrying them cannot succeed. After the final attempt the
+job transitions to `FAILED`. A failed job can be retried explicitly through the API,
+which resets it to `QUEUED` and increments the retry count.
+
+### Job state machine
+
+States: `QUEUED`, `RUNNING`, `SUCCEEDED`, `FAILED`. No other states exist in v1.
+Cancellation is not supported in v1 and is not represented as a state.
+
+- `QUEUED -> RUNNING` on claim.
+- `RUNNING -> SUCCEEDED` on completion.
+- `RUNNING -> FAILED` on final failure.
+- `FAILED -> QUEUED` on explicit retry through the API.
+- `RUNNING -> QUEUED` only by the stale-job sweeper when the heartbeat is older
+  than the configured threshold, meaning the worker died mid-job.
+
+Every transition is a conditional update from the expected current state. Code
+never sets a state unconditionally. Timestamps recorded: `created_at`,
+`started_at`, `completed_at`, plus `heartbeat_at` while running.
+
+### Monitoring and alerts
+
+Celery Beat triggers a monitoring evaluation task on a fixed schedule. The task
+loads active monitoring rules, evaluates each rule's metric for its area over the
+rule's evaluation window, and creates an alert when the threshold is breached.
+
+Alert deduplication is a database constraint, not application hope: an alert has a
+unique identity of rule, evaluation period, and condition, enforced by a unique
+index. A second evaluation for the same period attempts the insert, hits the
+constraint, and treats it as already-alerted. A cooldown per rule additionally
+suppresses repeat alerts across consecutive periods until the configured interval
+has passed or the condition clears.
+
+## Geospatial rules
+
+- Input geometry is GeoJSON. Coordinate order is longitude first, latitude second,
+  everywhere: API, storage, and output. This is stated in the OpenAPI description
+  of every geometry field because it is the single most common integration error.
+- Accepted geometry types in v1: `Polygon` only. `MultiPolygon`, points, and lines
+  are rejected with `INVALID_GEOMETRY`. Supporting more types later is an API
+  addition, not a silent widening.
+- Validation with Shapely before storage: geometry must be non-empty, valid
+  (no self-intersection), closed rings, coordinates within longitude -180 to 180
+  and latitude -90 to 90, vertex count at or below the configured maximum
+  (default 1000), and geodesic area at or below the configured maximum
+  (default 2500 square kilometres). Invalid geometry is rejected, never repaired
+  silently; a repaired polygon is a different area than the user drew.
+- Storage: PostGIS `geometry(Polygon, 4326)` with a GiST index. Area and cell
+  geometry columns always carry SRID 4326. A geometry without an SRID is a bug.
+- Grid generation and distance work happen in a projected CRS, because metres do
+  not exist in degrees. The projected CRS is the UTM zone containing the polygon
+  centroid, determined at runtime. Cells are generated as squares of
+  `resolution_meters` in that CRS, clipped to the polygon, then transformed back
+  to EPSG:4326 for storage and GeoJSON output.
+- `resolution_meters` is the display grid spacing for synthetic variation. It is
+  not the resolution of the underlying public weather data, which is coarser. The
+  API documentation and the UI legend both say this in plain words.
+- Limits that protect the worker: maximum cells per analysis (default 10000),
+  resolution between 100 and 1000 metres, date range at most 92 days. Requests
+  beyond a limit fail at submission with a validation error naming the limit, not
+  inside the worker after minutes of computation.
+- Spatial queries (areas containing a point, cells within an area) use PostGIS
+  predicates with the GiST index. Loading all geometries into Python to filter
+  them is not acceptable once a table can grow.
+
+## Data provider design
+
+All weather data enters through the `WeatherDataProvider` protocol in
+`integrations/weather/provider.py`. The protocol defines one operation: given a
+bounding region, a date range, and the requested variables, return normalised
+observations with provenance. Normalised means: UTC timestamps, Celsius, named
+variables from a fixed internal set (temperature at 2 metres, humidity, dew point,
+apparent temperature, precipitation, wind speed), and no vendor field names.
+
+Implementations:
+
+- **OpenMeteoProvider** calls the Open-Meteo Historical Weather API. It owns the
+  HTTP client, timeouts, retry-with-backoff on transient failures, and translation
+  of Open-Meteo responses and errors into internal types. Open-Meteo timestamps are
+  local to the requested timezone; the provider normalises to UTC before returning.
+  Attribution text required by the data licence travels with the provenance.
+- **SyntheticWeatherProvider** generates deterministic values from a seed. Same
+  seed and same inputs produce identical output, in tests and in production. It
+  exists for demonstration, development without network access, and reproducible
+  tests.
+- **HybridDataProvider** composes the two: real observations as the baseline, with
+  seeded synthetic spatial variation applied per grid cell to model fine-grained
+  differences the public data cannot resolve. This is the default mode.
+
+Provenance is recorded on every analysis and returned by the API: provider name,
+dataset or model, retrieval timestamp, requested date range, spatial resolution of
+the source data, data mode (`real`, `synthetic`, or `hybrid`), synthetic seed and
+generator version when applicable, and attribution. A result without provenance is
+not a finished result.
+
+Synthetic labelling is an architectural rule, not a copywriting choice. The data
+mode is a field in the API response, the legend in the UI states which parts are
+modelled, and exports carry the same field. No code path presents synthetic values
+as measurements.
+
+Adding a provider means implementing the protocol and registering it in the
+composition root. Services do not change. A provider that cannot honour the
+normalised contract does not get added until it can.
+
+## Caching rules
+
+- Cache only what is expensive and safe to be briefly stale: provider responses for
+  identical region and date range, and read-heavy reference data. User-owned
+  mutable data (areas, rules, alerts) is read from Postgres; it is fast enough and
+  correctness matters more than shaving milliseconds.
+- Cache-aside pattern: check Redis, on miss load from the source, store with a TTL,
+  return. Every cache entry has a TTL; there are no immortal keys. Provider
+  responses for historical date ranges are effectively immutable and get a long
+  TTL (default 7 days). Anything derived from user data gets a short TTL or no
+  cache.
+- Cache keys are namespaced and versioned: `heatscope:v1:weather:<hash of request>`.
+  Changing the cached shape means bumping the version segment, not hoping old
+  entries expire before they are read.
+- The cache is an optimisation, never a dependency. Redis being down degrades
+  performance and rate limiting; it must not take the API down. Cache reads fail
+  open to the source.
+- Invalidation is by TTL or explicit delete on the write that changes the data.
+  There is no background cache warming in v1.
+
+## Observability
+
+### Logging
+
+- Structured JSON logs to stdout, one event per line. Fields on request logs:
+  `timestamp`, `level`, `event`, `request_id`, `method`, `path`, `status`,
+  `duration_ms`, `user_id` when authenticated.
+- Fields on job logs: `analysis_id`, `stage`, `attempt`, `duration_ms`, and
+  `error_code` on failure. A job's full history must be reconstructable by
+  filtering on `analysis_id`.
+- Log events, not prose. Event names are stable snake_case strings
+  (`analysis_completed`, `provider_request_failed`), so they can be counted and
+  alerted on later. Variable data goes in fields, not interpolated into messages.
+- Never logged: passwords, tokens, API keys, `Authorization` or `Cookie` headers,
+  full request bodies, email addresses at info level. When in doubt, leave it out;
+  logs are retained longer than the debugging session that wanted them.
+- Log level from settings. Production runs at info. Debug logging that includes
+  query parameters or payloads does not ship enabled.
+
+### Health and readiness
+
+- `GET /healthz` is liveness: the process is up and can answer. It checks nothing
+  external and returns `{ "ok": true }` with 200. It exists for container
+  orchestrators to decide whether to restart the process, so it must not fail
+  because a dependency is down.
+- `GET /readyz` is readiness: 200 only when the database answers a trivial query
+  and Redis answers a ping, each with a short timeout. The body names each check
+  and its status. It exists for load balancers to decide whether to send traffic.
+- A new external dependency adds a readiness check in the same PR that introduces
+  the dependency. An unmonitored dependency is an outage nobody can see.
+- `/metrics` (Prometheus) is deferred until public deployment, as recorded in
+  CI_AND_HOOKS.md. Until then, structured logs and readiness checks are the
+  observability surface.
+
+### Audit
+
+Security-relevant actions are audit-logged with actor, action, target, timestamp,
+and request ID: API key creation and revocation, role changes, password changes,
+and account deletion. Audit records are append-only; application code never updates
+or deletes them.
+
+## Frontend architecture
+
+- Angular with standalone components. No NgModules for new code.
+- Feature folders under `src/app/features/` mirror backend modules. A feature owns
+  its routes, components, and feature-local services. Features do not import from
+  each other; shared needs move to `core/` or `shared/`.
+- `core/` holds application-wide singletons: the auth service, HTTP interceptors
+  (attach access token, handle 401 by attempting one refresh, attach request ID),
+  and route guards. Guards are a UX convenience; the API enforces authorization
+  regardless of what the UI shows.
+- State: Signals for component and feature-local state. RxJS for streams that are
+  genuinely streams: HTTP, job status polling, map events. Polling stops on
+  terminal job states and on component teardown; a leaked interval polling forever
+  is a bug the tests should catch.
+- API access goes through typed services using the generated client types from the
+  OpenAPI spec. Components do not call `HttpClient` directly and do not construct
+  URLs by string concatenation outside the API layer.
+- The access token lives in memory only, never in localStorage or sessionStorage.
+  The refresh token is an HttpOnly cookie the JavaScript cannot read. On page
+  reload, the app calls the refresh endpoint to restore the session.
+- Maps use Leaflet. GeoJSON layers render analysis cells; the legend always states
+  the data mode and that cell values include modelled variation when the mode is
+  hybrid or synthetic. Map components own their Leaflet instance lifecycle and
+  remove it on teardown.
+- Charts use ECharts, wrapped in components that take data as inputs. Chart
+  configuration does not leak into feature services.
+
+## Data and schema rules
+
+- Alembic migrations are the only way schema changes. Every model change ships with
+  a migration in the same PR, and the migration is reviewed like code, including
+  its downgrade where one is feasible.
+- Primary keys are UUIDs generated by the application. Public IDs are the same
+  UUIDs; there are no sequential IDs to leak or enumerate.
+- Every table has `created_at` and `updated_at` in UTC. Timestamps are stored as
+  `timestamptz` and serialised as ISO 8601 UTC.
+- Foreign keys declare delete behaviour explicitly (`CASCADE` for owned children
+  such as analysis cells, `RESTRICT` where deletion must be a deliberate act).
+  Relying on database defaults is not allowed because the intent must be readable
+  in the migration.
+- Indexes: GiST on every geometry column, btree on foreign keys and on
+  `(owner_id, created_at)` for user-owned lists, unique index for alert
+  deduplication, unique index on `(owner_id, idempotency_key)` for analyses where
+  the key is present. A new query pattern on a growing table ships with its index
+  in the same PR.
+- JSONB is for genuinely schemaless payloads: provenance and analysis
+  configuration. Data that is filtered, joined, or constrained gets real columns.
+  Analysis cells are rows, not a JSON blob, because they are queried spatially.
+- Ownership is a column (`owner_id`) on every user-owned table, and every
+  repository query for user-owned data filters by it. There is no code path that
+  loads a user-owned record by ID alone without the owner check in the service.
+
+## Configuration and environments
+
+- Settings are defined and validated in `core/config.py` with Pydantic. Startup
+  fails fast on missing or invalid configuration. `os.environ` is read nowhere
+  else; lint enforces this.
+- `.env.example` lists every variable with a safe placeholder and a comment.
+  Adding a variable updates the settings class, `.env.example`, and ENVIRONMENT.md
+  in the same PR.
+- Environment-specific behaviour (CORS origins, cookie flags, log level, error
+  detail) is driven by settings values, not by `if environment ==` branches
+  scattered through the code. The composition root reads settings and wires
+  accordingly.
+- Tests run against a separate test database with migrations applied. Test
+  configuration must never be able to point at production data; the test settings
+  refuse a database URL that does not contain a test marker.
+
+## Architecture checklist for a PR
+
+- New code sits in the correct module and layer, with files following the module
+  grammar.
+- No boundary crossed: no framework types in services, no queries outside
+  repositories, no vendor types outside integrations, no cross-module internals.
+- New external dependency has a protocol, timeouts, error mapping, and a readiness
+  check.
+- New job or scheduled work is idempotent and safe to retry.
+- Schema changes ship with a migration and needed indexes.
+- Provenance and synthetic labelling preserved for any new data path.
+- This document updated if the change alters structure, order, or a rule.

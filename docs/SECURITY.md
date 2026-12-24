@@ -1,0 +1,277 @@
+# Security
+
+Practical v1 baseline. The threat model is a public portfolio application with user
+accounts, user-owned geospatial data, background jobs, and API keys: the realistic
+risks are credential attacks, broken ownership checks, abusive or malformed input
+exhausting the worker, secret leakage, and dependency vulnerabilities. Controls here
+are sized to those risks. Simple role enum (`user`, `admin`); no external identity
+provider and no elaborate RBAC until a real requirement shows up. This document only
+promises what v1 implements; anything deferred is named as deferred.
+
+## Authentication flows
+
+### Registration
+
+- `POST /api/v1/auth/register` with email and password. Email is normalised
+  (trimmed, lowercased) before storage and uniqueness checks.
+- Password rules: minimum 12 characters, maximum 128 characters, no composition
+  rules (no forced symbols or mixed case; length is the control), checked against a
+  denylist of common passwords. The password is never logged, echoed, or stored in
+  any form other than its hash.
+- Duplicate email returns 409 with a generic message. Registration responses do not
+  confirm whether an email is already registered beyond what the flow requires.
+- Passwords are hashed with Argon2id using current OWASP-recommended parameters,
+  stored with the parameters encoded in the hash so they can be raised later and
+  rehashed transparently on next login.
+
+### Login
+
+- `POST /api/v1/auth/login`. Unknown email and wrong password return the identical
+  generic 401 error, and the response time does not meaningfully differ between the
+  two cases (a dummy hash verification runs when the user does not exist).
+- On success the response body carries a short-lived JWT access token, and a refresh
+  token is set as a cookie (flags below). The access token is kept in memory in the
+  Angular app only; it is never written to localStorage or sessionStorage.
+- Access token lifetime: 15 minutes. Claims are minimal: subject (user ID), role,
+  issued-at, expiry, issuer, audience. No email, no PII, no permissions list that can
+  go stale.
+- Login attempts are rate limited per account and per IP (see rate limits), and
+  repeated failures are logged as security events without the attempted password.
+
+### Refresh and rotation
+
+- `POST /api/v1/auth/refresh` reads the refresh cookie, validates it against the
+  stored session record, and issues a new access token plus a new refresh token.
+  Refresh tokens are opaque random values; only their hashes are stored server-side.
+- Rotation is mandatory: each refresh token is single-use. Presenting an
+  already-rotated token is treated as theft: the entire session family for that
+  login is revoked and the event is audit-logged.
+- Refresh token lifetime: 7 days, absolute from login, not sliding indefinitely.
+  A new login is required after that.
+- Refresh cookie flags: `HttpOnly`, `Secure` in production, `SameSite=Lax`, path
+  restricted to `/api/v1/auth`, so the cookie is not sent on ordinary API calls.
+
+### Logout and session end
+
+- `POST /api/v1/auth/logout` revokes the refresh session server-side and clears the
+  cookie. Access tokens are short-lived and expire naturally; there is no access
+  token denylist in v1, which is why the lifetime is 15 minutes.
+- Password change revokes all refresh sessions for the user.
+- Tokens are never logged and never placed in URLs, including in error messages and
+  redirects.
+
+### Token verification
+
+- Every protected request verifies JWT signature, issuer, audience, and expiry
+  server-side. The signing secret comes from validated config, is at least 32 bytes
+  of entropy, and is rotatable through config without a code change.
+- Client-supplied user IDs and roles in bodies, query strings, or headers are never
+  trusted. Identity comes from the verified token or API key, nowhere else.
+
+## Authorization and ownership
+
+- Default deny: a route is protected unless explicitly public. Public routes in v1
+  are registration, login, refresh, and the operational health endpoints. Adding a
+  public route requires justification in the PR.
+- Two layers, both required: router-level role gates (admin endpoints reject regular
+  users with 403) and service-level ownership checks on every user-owned resource.
+  Ownership is enforced in repository queries (`get_by_id_for_owner`), so another
+  user's resource is indistinguishable from a missing one and returns 404 rather
+  than confirming existence.
+- Hiding a button or route in the frontend is never a security control. The API
+  enforces everything regardless of what the UI shows.
+
+Ownership matrix approach: every resource type has an explicit row in the table
+below, maintained as features are added. A new resource type without a row is a
+review failure.
+
+| Resource | Owner can | Other user | Admin |
+| --- | --- | --- | --- |
+| Areas | Create, read, update, delete own | 404 | Read for support, no silent edits |
+| Analyses | Create, read, retry, delete own | 404 | Read for support |
+| Monitoring rules | Create, read, update, delete own | 404 | Read for support |
+| Alerts | Read own, mark read | 404 | Read for support |
+| API keys | Create, list, revoke own | 404 | Revoke if abused, audit-logged |
+| User account | Read and update own profile | 403 | Manage roles, audit-logged |
+
+Child creation checks the parent: a monitoring rule can only reference an area the
+caller owns, an analysis only the caller's area. Background workers re-check
+ownership from stored IDs rather than trusting task payloads.
+
+## API keys
+
+- Keys are created in the UI or API, shown raw exactly once at creation, and stored
+  only as a hash. List and detail responses show name, prefix, scopes, created and
+  last-used timestamps, and revoked state, never the raw key or its hash.
+- Key format carries a recognisable prefix (`hs_live_` style) so leaked keys are
+  identifiable by secret scanners, followed by at least 32 bytes of randomness.
+- Keys authenticate as their owner with the scopes granted at creation. Scopes are
+  coarse in v1 (read, write) and checked at the router alongside role gates.
+- Keys can be revoked immediately by the owner; revocation takes effect on the next
+  request. Optional expiry is supported and encouraged in the UI copy.
+- Key usage is rate limited per key (see below), and last-used timestamps are
+  recorded so stale keys are visible. Keys are never accepted in query strings;
+  header only.
+
+## Input validation limits
+
+All inputs are Pydantic-validated at the boundary, and limits below are enforced in
+config so they can be tuned without code changes. Exceeding a limit is a 400 with
+field-level details, never a 500 and never silent truncation.
+
+| Input | Limit | Reason |
+| --- | --- | --- |
+| JSON request body | 1 MB | Polygon payloads are the largest legitimate bodies |
+| Polygon vertices | 1,000 per ring | Bounds geometry processing cost |
+| Polygon area | 2,500 km2 | Keeps grid generation and provider calls bounded |
+| Analysis date range | 92 days | Bounds provider data volume per job |
+| Grid resolution | 100 m to 1,000 m | Prevents cell-count explosion |
+| Grid cells per analysis | 10,000 | Hard cap checked before enqueueing |
+| Page size | Default 20, maximum 100 | Bounds list response cost |
+| String fields (names) | 120 characters | Names are labels, not documents |
+| Monitoring threshold | -20 to 60 degrees Celsius | Physically plausible range |
+| Concurrent running analyses per user | 3 | Protects the worker from one account |
+| File upload (exports) | Dedicated endpoint, size and type limits | Uploads never use the JSON path |
+
+Additional input rules:
+
+- GeoJSON is validated with Shapely: geometry type, ring closure, self-intersection,
+  coordinate ranges (longitude -180 to 180, latitude -90 to 90). Invalid geometry
+  returns `INVALID_GEOMETRY`.
+- Sorting and filtering use whitelisted fields only. Raw client strings never reach
+  SQL. All queries are parameterised through SQLAlchemy; string-built SQL is banned,
+  including in migrations and scripts.
+- Unknown fields in request bodies are rejected, so clients cannot smuggle
+  server-controlled fields such as `owner_id`, `role`, or `status` into writes.
+  Those fields are absent from request schemas entirely.
+- Output is shaped by response schemas. Password hashes, token hashes, API key
+  hashes, internal notes, and soft-delete markers never appear in responses.
+
+## Rate limiting
+
+Rate limits are enforced per IP for unauthenticated traffic and per user or API key
+for authenticated traffic, returning 429 with the standard error envelope and a
+`Retry-After` header. Starting values, tuned from observed traffic:
+
+| Endpoint group | Limit |
+| --- | --- |
+| Login | 5 attempts per 15 minutes per account, 10 per minute per IP |
+| Register | 10 per hour per IP |
+| Refresh | 30 per hour per session |
+| Analysis submission | 20 per hour per user |
+| General authenticated API | 300 requests per minute per user |
+| API key traffic | 120 requests per minute per key |
+| Unauthenticated API | 60 requests per minute per IP |
+
+Rate limiting is a cost and abuse control, not a substitute for authorization.
+Limits live in config. Hitting a limit is logged with the identity and endpoint,
+without request bodies.
+
+## CORS and security headers
+
+- CORS allowlist contains only known frontend origins, configured per environment.
+  Wildcard origins are never combined with credentials; in production there is no
+  wildcard at all.
+- Security headers are set by middleware on every response:
+  `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
+  `Referrer-Policy: no-referrer`, and `Strict-Transport-Security` in production
+  behind HTTPS. A content security policy is set for the frontend host.
+- The API is served over HTTPS in any deployed environment. Cookies marked `Secure`
+  assume it; local development is the only HTTP exception.
+
+## Secrets handling
+
+- Secrets exist only in validated config loaded from the environment, and in the
+  host or CI secret store. They are never committed, never in `.env.example` beyond
+  placeholders, never in issues, PRs, logs, or chat.
+- gitleaks runs in CI on every PR as the backstop. The primary control is not
+  putting secrets in the repository in the first place.
+- Any secret that is exposed, in any medium, is rotated immediately and the exposure
+  is treated as compromise, not as a near miss.
+- Distinct secrets per environment. Development secrets never work in production,
+  and the test environment has its own throwaway values.
+- Database and Redis are not exposed publicly in deployment; the API and worker
+  reach them over the private network or Compose network.
+
+## PII and logging redaction
+
+Collect the minimum: email, display name, and the user's own geospatial data.
+Nothing else without a stated purpose.
+
+The following are never logged, in any field, at any level:
+
+- Passwords, password hashes, access tokens, refresh tokens, API keys (raw or hash)
+- `Authorization` and `Cookie` header values
+- Full request or response bodies on auth endpoints
+- Email addresses in routine request logs (user ID is the identifier)
+- Precise user-drawn polygon coordinates in routine logs (area ID is the identifier)
+
+Structured logs carry requestId, user ID where authenticated, endpoint, status,
+duration, and domain IDs. Redaction is enforced in the logging configuration, not
+left to each call site, and a test asserts that auth request logs contain no
+credential material.
+
+## Audit events
+
+Security-relevant actions write an audit record with actor, action, target,
+timestamp, and requestId. Audit records are append-only from the application's
+perspective and never contain secret values.
+
+Audited in v1:
+
+- Registration, login success, login failure bursts, logout
+- Refresh token reuse detection and session family revocation
+- Password change
+- Role changes and admin actions on other users' resources
+- API key creation, revocation, and admin revocation
+- Account deletion
+
+## Dependencies and supply chain
+
+- Dependencies are pinned via lockfiles (`uv.lock`, `package-lock.json`); CI
+  installs frozen and fails on lockfile drift.
+- Adding a dependency requires a one-line justification in the PR and a check that
+  the standard library or an existing package does not already cover it. One library
+  per job.
+- Dependabot is enabled for both ecosystems. Security updates are reviewed and
+  merged promptly; critical vulnerabilities are upgraded, not suppressed. If an
+  upgrade is genuinely blocked, the exception is recorded in the PR and an issue
+  with a revisit date, not silently ignored.
+- gitleaks secret scanning runs on every PR. A failing scan blocks merge and is
+  fixed by removing and rotating the secret, never by allowlisting it away.
+- Base Docker images are pinned by version and updated through the same PR process
+  as other dependencies.
+
+## Vulnerability handling
+
+- Suspected vulnerabilities are reported privately to the maintainer, not opened as
+  public issues with exploit detail.
+- Triage order: confirm, assess exposure (was data or a secret reachable), rotate
+  anything exposed, fix with a regression test, then disclose in the PR description
+  in factual terms.
+- Fixes for security issues follow the normal branch and PR flow with the `fix/`
+  prefix; there is no separate secret process for a solo project, but the PR does
+  not merge until the regression test proves the fix.
+
+## Security checklist for PRs
+
+Self-review against this list for any PR touching auth, ownership, input handling,
+background work, or dependencies:
+
+- [ ] New routes are protected by default; any public route is justified.
+- [ ] Ownership is enforced in repository queries, and cross-user access is tested.
+- [ ] Request schemas exclude server-controlled fields; unknown fields are rejected.
+- [ ] New inputs have explicit limits in config and validation tests at the boundary.
+- [ ] No secrets, tokens, passwords, or PII in logs, responses, or error messages.
+- [ ] Rate limits applied to new write or work-triggering endpoints.
+- [ ] Background tasks are idempotent and re-check ownership from stored IDs.
+- [ ] New dependencies justified, lockfiles updated, Dependabot and gitleaks clean.
+- [ ] Audit events added for new security-relevant actions.
+- [ ] Security behaviour changes are reflected in this document in the same PR.
+
+## Deferred, explicitly
+
+Named here so absence is a decision, not an oversight: multi-factor authentication,
+external identity providers, fine-grained RBAC beyond user/admin, access-token
+denylist, field-level encryption, and formal penetration testing. Each is revisited
+if the project gains real users beyond a portfolio audience.
