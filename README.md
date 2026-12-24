@@ -5,19 +5,67 @@ requests a temperature analysis for a date range, and receives temperature stati
 and a GeoJSON heatmap from an asynchronous processing pipeline. Monitoring rules
 evaluate areas on a schedule and raise alerts when thresholds are breached.
 
-Status: in development. This repository currently contains the engineering docs and
-project standards. Application code is being built in phases, starting with the
-backend foundation.
+Status: in development. The backend foundation is in place: configuration, logging,
+the response envelope and error catalogue, middleware, database session and
+migrations setup, health and readiness endpoints, Celery wiring, Docker Compose, and
+CI. There is no authentication and no product feature yet; those land in later phases.
+The Angular frontend arrives in Phase 5.
 
-## Planned stack
+## Stack
 
-- Backend: Python, FastAPI, Pydantic, SQLAlchemy, Alembic, Celery, Redis
-- Database: PostgreSQL with PostGIS
-- Frontend: Angular, TypeScript, Leaflet
+- Backend: Python 3.12, FastAPI, Pydantic, SQLAlchemy (async), Alembic, Celery, Redis
+- Database: PostgreSQL 16 with PostGIS
+- Frontend (Phase 5): Angular, TypeScript, Leaflet
 - Data: Open-Meteo historical weather data, plus a deterministic synthetic layer for
   fine-grained spatial variation. Synthetic values are labelled synthetic in API
   responses, the UI, and reports. They are not measurements.
 - Infrastructure: Docker Compose for local development, GitHub Actions for CI
+
+## Local setup
+
+Prerequisites: Docker with Compose, Python 3.12, and
+[uv](https://docs.astral.sh/uv/getting-started/installation/).
+
+```bash
+cp .env.example .env
+docker compose up -d db redis
+docker compose run --rm api alembic upgrade head
+docker compose up api worker beat
+```
+
+The API then answers at `http://localhost:8000/healthz` and
+`http://localhost:8000/readyz`. The `.env.example` defaults use the Compose service
+hostnames (`db`, `redis`). Generate a real `JWT_SECRET_KEY` for anything beyond
+throwaway local runs; see docs/ENVIRONMENT.md.
+
+To run the backend directly on the host instead, start only the infrastructure with
+Compose, change the `db` and `redis` hostnames in `.env` to `localhost`, then:
+
+```bash
+cd backend
+uv sync --frozen
+uv run alembic upgrade head
+uv run uvicorn app.main:create_app --factory --reload --port 8000
+```
+
+## Tests and quality gates
+
+```bash
+cd backend
+uv run pytest tests/unit
+docker compose --profile test up -d db-test
+uv run pytest tests/integration
+uv run ruff check . && uv run ruff format --check .
+uv run mypy app tests
+```
+
+Git hooks (formatting, lint, no-emoji, commit message format):
+
+```bash
+cd backend && uv run pre-commit install --install-hooks
+uv run pre-commit install --hook-type commit-msg
+git config commit.template .gitmessage
+```
 
 ## Documentation
 
