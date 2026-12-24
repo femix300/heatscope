@@ -109,7 +109,7 @@ variable. If a setting appears to need a PostGIS toggle, the design is wrong.
 
 | Variable | Required / default | Example placeholder | Notes |
 | --- | --- | --- | --- |
-| `JWT_SECRET_KEY` | Required, no default | `replace-with-a-generated-secret` | Minimum 32 characters, validated. Signing key for access tokens. |
+| `JWT_SECRET_KEY` | Required, no default | `replace-with-a-generated-secret-value` | Minimum 32 characters, validated. Signing key for access tokens. |
 | `JWT_ALGORITHM` | Default `HS256` | `HS256` | Changing algorithm is a security-reviewed change. |
 | `JWT_ISSUER` | Default `heatscope` | `heatscope` | Verified on every protected request. |
 | `JWT_AUDIENCE` | Default `heatscope-api` | `heatscope-api` | Verified on every protected request. |
