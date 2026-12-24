@@ -19,6 +19,7 @@ from app.core.config import AppEnv, Settings
 @pytest.fixture
 def settings() -> Settings:
     return Settings(
+        _env_file=None,
         app_env=AppEnv.TEST,
         database_url="postgresql+asyncpg://heatscope:heatscope@localhost:5432/heatscope",
         test_database_url=(

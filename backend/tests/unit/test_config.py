@@ -12,7 +12,8 @@ BASE_VALUES = {
 
 
 def make_settings(**overrides: object) -> Settings:
-    return Settings(**{**BASE_VALUES, **overrides})  # type: ignore[arg-type]
+    # _env_file=None keeps unit tests hermetic against a developer .env.
+    return Settings(_env_file=None, **{**BASE_VALUES, **overrides})  # type: ignore[arg-type]
 
 
 def test_celery_urls_default_to_redis_url() -> None:
