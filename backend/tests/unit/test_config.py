@@ -178,6 +178,8 @@ def test_password_min_length_is_fixed_at_twelve() -> None:
     for value in (8, 11, 13, 16, 128):
         with pytest.raises(ValidationError):
             make_settings(password_min_length=value)
+    # Env files deliver strings; the pinned value must still coerce.
+    assert make_settings(password_min_length="12").password_min_length == 12
 
 
 def test_register_schema_uses_the_same_password_minimum() -> None:

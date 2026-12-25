@@ -106,7 +106,10 @@ class Settings(BaseSettings):
     cookie_secure: bool = False
     cookie_samesite: CookieSameSite = CookieSameSite.LAX
     cookie_domain: str | None = None
-    password_min_length: Literal[12] = PASSWORD_MIN_LENGTH
+    # ge == le pins the canonical value while still coercing the env string.
+    password_min_length: int = Field(
+        default=PASSWORD_MIN_LENGTH, ge=PASSWORD_MIN_LENGTH, le=PASSWORD_MIN_LENGTH
+    )
 
     cors_allowed_origins: Annotated[list[str], NoDecode] = Field(
         default_factory=lambda: ["http://localhost:4200"]
