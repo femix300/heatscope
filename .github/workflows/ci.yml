@@ -1,0 +1,150 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  APP_ENV: test
+  DATABASE_URL: postgresql+asyncpg://heatscope:heatscope@localhost:5432/heatscope
+  TEST_DATABASE_URL: postgresql+asyncpg://heatscope:heatscope@localhost:5432/heatscope_test
+  REDIS_URL: redis://localhost:6379/0
+  JWT_SECRET_KEY: ci-only-secret-key-with-enough-length-0123456789
+  LOG_FORMAT: json
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_USER: heatscope
+          POSTGRES_PASSWORD: heatscope
+          POSTGRES_DB: heatscope_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U heatscope -d heatscope_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.14.0"
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - name: Install dependencies
+        working-directory: backend
+        run: uv sync --frozen
+      - name: Ruff format check
+        working-directory: backend
+        run: uv run ruff format --check .
+      - name: Ruff lint
+        working-directory: backend
+        run: uv run ruff check .
+      - name: Typecheck
+        working-directory: backend
+        run: uv run mypy app tests
+      - name: Unit tests
+        working-directory: backend
+        run: uv run pytest tests/unit
+      - name: Apply migrations to the test database
+        working-directory: backend
+        run: uv run alembic upgrade head
+      - name: Integration tests
+        working-directory: backend
+        run: uv run pytest tests/integration
+
+  # The frontend job lands with Phase 5 when frontend/ exists. Adding it now
+  # would mean a job that checks nothing.
+
+  style:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version-file: .python-version
+      - name: No emojis in tracked text files
+        run: python3 tools/check_no_emoji.py
+      - name: Branch name
+        if: github.event_name == 'pull_request'
+        run: python3 tools/check_branch_name.py "${{ github.head_ref }}"
+      - name: PR title
+        if: github.event_name == 'pull_request'
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: python3 tools/check_commit_message.py --message "$PR_TITLE"
+      - name: Commit messages in PR range
+        if: github.event_name == 'pull_request'
+        run: |
+          git log --format=%B "origin/${{ github.base_ref }}..HEAD" > /tmp/commit-messages.txt
+          python3 tools/check_no_emoji.py --commit-msg /tmp/commit-messages.txt
+      - name: Docs freshness
+        if: github.event_name == 'pull_request'
+        run: |
+          changed="$(git diff --name-only "origin/${{ github.base_ref }}...HEAD")"
+          echo "$changed"
+          if echo "$changed" | grep -qx 'backend/app/core/config.py'; then
+            echo "$changed" | grep -qx '.env.example'
+            echo "$changed" | grep -qx 'docs/ENVIRONMENT.md'
+          fi
+
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Gitleaks secret scan
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare local environment file
+        run: cp .env.example .env
+      - name: Validate compose file
+        run: docker compose config --quiet
+      - name: Build backend image
+        run: docker compose build api
+      - name: Smoke check the stack
+        run: |
+          docker compose up -d db redis api
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://localhost:8000/healthz; then
+              break
+            fi
+            sleep 2
+          done
+          curl --fail --silent http://localhost:8000/healthz
+          curl --fail --silent http://localhost:8000/readyz
+      - name: Tear down
+        if: always()
+        run: docker compose down --volumes

@@ -48,7 +48,7 @@ Closes #123
 
 - Types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`,
   `chore`, `revert`.
-- Scope is the module or area touched: `auth`, `areas`, `analyses`, `monitoring`,
+- Scope is the module or area touched: `api`, `auth`, `areas`, `analyses`, `backend`, `core`, `monitoring`,
   `alerts`, `weather`, `workers`, `frontend`, `ci`, `docs`, `db`. One scope; if a
   commit needs two scopes, it is probably two commits.
 - Summary: imperative mood ("add", "fix", "remove", not "added"/"adding"), lowercase

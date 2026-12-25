@@ -1,7 +1,7 @@
 # type(scope): imperative lowercase summary, 72 chars or less, no period, no emojis
 # Types: feat, fix, docs, style, refactor, perf, test, build, ci, chore, revert
-# Scopes: auth, areas, analyses, monitoring, alerts, weather, workers,
-#         frontend, ci, docs, db
+# Scopes: api, auth, areas, analyses, backend, core, monitoring, alerts,
+#         weather, workers, frontend, ci, docs, db
 #
 # Optional body: explain why, wrapped at 72 characters.
 # Do not restate the diff file by file.

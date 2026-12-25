@@ -1,0 +1,83 @@
+[project]
+name = "heatscope-backend"
+version = "0.1.0"
+description = "HeatScope backend: FastAPI API and Celery worker"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "alembic>=1.14",
+    "asyncpg>=0.30",
+    "celery[redis]>=5.4",
+    "fastapi>=0.115",
+    "httpx>=0.28",
+    "pydantic>=2.10",
+    "pydantic-settings>=2.7",
+    "redis>=5.2",
+    "sqlalchemy[asyncio]>=2.0",
+    "uvicorn[standard]>=0.34",
+]
+
+[dependency-groups]
+dev = [
+    "mypy>=1.14",
+    "pre-commit>=4.0",
+    "pytest>=8.3",
+    "pytest-asyncio>=0.25",
+    "ruff>=0.9",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["app"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["."]
+
+[tool.ruff.lint]
+select = [
+    "ASYNC",
+    "B",
+    "DTZ",
+    "E",
+    "ERA",
+    "F",
+    "G",
+    "I",
+    "LOG",
+    "PIE",
+    "RET",
+    "RUF",
+    "SIM",
+    "T20",
+    "TD",
+    "TID",
+    "UP",
+    "W",
+]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"os.environ".msg = "Read settings from app.core.config instead of os.environ."
+"os.getenv".msg = "Read settings from app.core.config instead of os.getenv."
+
+[tool.ruff.lint.per-file-ignores]
+"app/core/config.py" = ["TID251"]
+"tests/**/*.py" = ["TID251"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+plugins = ["pydantic.mypy"]
+warn_unused_configs = true
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+
+[[tool.mypy.overrides]]
+module = ["celery"]
+ignore_missing_imports = true
