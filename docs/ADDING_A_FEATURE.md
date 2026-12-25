@@ -20,7 +20,7 @@ Before starting:
 Create or extend the SQLAlchemy model in the module's models file:
 
 ```
-backend/app/modules/monitoring/monitoring.models.py
+backend/app/modules/monitoring/models.py
 ```
 
 Rules:
@@ -91,7 +91,7 @@ Schema changes only ever happen through Alembic migrations in
 
 ## Step 3: Define the contracts
 
-Create the Pydantic schemas in `monitoring.schemas.py`. These are the public API
+Create the Pydantic schemas in `schemas.py`. These are the public API
 contract; ORM models are never returned directly.
 
 - Naming: `MonitoringRuleCreate`, `MonitoringRuleUpdate`, `MonitoringRuleResponse`,
@@ -112,7 +112,7 @@ contract; ORM models are never returned directly.
 
 ## Step 4: Write the repository
 
-Create `monitoring.repository.py`. Repositories own persistence and nothing else.
+Create `repository.py`. Repositories own persistence and nothing else.
 
 - Define a protocol (`MonitoringRuleRepository`) with the methods the service needs,
   and a SQLAlchemy implementation (`SqlAlchemyMonitoringRuleRepository`) that takes
@@ -131,7 +131,7 @@ Create `monitoring.repository.py`. Repositories own persistence and nothing else
 
 ## Step 5: Write the service
 
-Create `monitoring.service.py`. Business rules live here.
+Create `service.py`. Business rules live here.
 
 - The service constructor takes its dependencies explicitly: repository protocols,
   integration interfaces, a clock if time matters. No FastAPI types, no SQLAlchemy
@@ -152,7 +152,7 @@ Create `monitoring.service.py`. Business rules live here.
 
 ## Step 6: Write the router
 
-Create `monitoring.router.py`. Routers wire URLs to services; they contain no logic.
+Create `router.py`. Routers wire URLs to services; they contain no logic.
 
 - Paths follow `API_CONVENTIONS.md`: plural lowercase nouns, kebab-case, no verbs.
   Monitoring rules are `/api/v1/monitoring-rules` with `POST`, `GET`,
@@ -173,7 +173,7 @@ Create `monitoring.router.py`. Routers wire URLs to services; they contain no lo
 ## Step 7: Wire it into the composition root
 
 - Register the router in `backend/app/main.py`, the single composition root, with its
-  dependencies constructed there or in the module's `monitoring.dependencies.py`
+  dependencies constructed there or in the module's `dependencies.py`
   using FastAPI `Depends`. No DI container, no service locator, no module-level
   singletons constructed at import time.
 - If the feature adds a new external dependency (database check, Redis, a provider),

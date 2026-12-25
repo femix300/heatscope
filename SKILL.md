@@ -27,8 +27,10 @@ Modular monolith + worker. No microservices, no Kubernetes.
 6. Layering: router -> service -> repository -> DB. Services take repository protocols,
    never FastAPI types or SQLAlchemy sessions. External services behind interfaces in
    `integrations/`.
-7. Module grammar per feature: `<feature>.router.py`, `.schemas.py`, `.service.py`,
-   `.repository.py`, `.models.py` under `backend/app/modules/<feature>/`.
+7. Module grammar per feature: `router.py`, `schemas.py`, `service.py`,
+   `repository.py`, `models.py`, `dependencies.py` under
+   `backend/app/modules/<feature>/`. Plain layer names because dotted file
+   names are not importable in Python.
 8. Default-deny auth. Router-level role gates + service-level ownership checks.
    401 vs 403 discipline. Argon2, short-lived JWT in memory, HttpOnly refresh cookie.
 9. Async jobs: POST returns 202 + job ID, Postgres owns job status, idempotency keys

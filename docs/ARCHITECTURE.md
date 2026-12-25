@@ -131,12 +131,12 @@ the areas module:
 ```
 modules/areas/
   __init__.py
-  areas.router.py          HTTP routes and dependency wiring
-  areas.schemas.py         Pydantic request and response contracts
-  areas.service.py         business rules
-  areas.repository.py      persistence, behind a protocol
-  areas.models.py          SQLAlchemy models
-  areas.dependencies.py    FastAPI Depends providers for this module
+  router.py          HTTP routes and dependency wiring
+  schemas.py         Pydantic request and response contracts
+  service.py         business rules
+  repository.py      persistence, behind a protocol
+  models.py          SQLAlchemy models
+  dependencies.py    FastAPI Depends providers for this module
 ```
 
 A module only gets the files it needs. A module with no tables of its own has no
