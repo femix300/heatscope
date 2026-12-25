@@ -29,6 +29,7 @@ dev = [
     "pytest>=8.3",
     "pytest-asyncio>=0.25",
     "ruff>=0.9",
+    "types-shapely>=2.2.0.20261224",
 ]
 
 [build-system]
