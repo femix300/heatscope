@@ -9,12 +9,14 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core.config import Settings, get_settings
 from app.core.envelope import error_envelope
 from app.core.errors import (
     AppError,
+    ConflictError,
     ErrorDetail,
     InternalAppError,
     NotFoundError,
@@ -95,6 +97,7 @@ def _install_middleware(app: FastAPI, settings: Settings) -> None:
 
 def _install_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(AppError, _handle_app_error)
+    app.add_exception_handler(IntegrityError, _handle_integrity_error)
     app.add_exception_handler(RequestValidationError, _handle_validation_error)
     app.add_exception_handler(StarletteHTTPException, _handle_http_exception)
     app.add_exception_handler(Exception, _handle_unhandled_exception)
@@ -115,6 +118,24 @@ async def _handle_app_error(request: Request, exception: Exception) -> JSONRespo
         status_code=error.http_status,
         content=error_envelope(error, _request_id(request)),
         headers=headers,
+    )
+
+
+async def _handle_integrity_error(request: Request, exception: Exception) -> JSONResponse:
+    # Defense in depth: services translate the integrity errors they expect,
+    # so one reaching here is logged with its traceback rather than masked,
+    # and the client gets the catalogue conflict without database detail.
+    # Conflict, not validation: the request already passed validation, so
+    # what failed is its fit with stored state and constraints.
+    logger.error(
+        "integrity_error",
+        exc_info=exception,
+        extra={"event": "integrity_error", "path": request.url.path},
+    )
+    error = ConflictError()
+    return JSONResponse(
+        status_code=error.http_status,
+        content=error_envelope(error, _request_id(request)),
     )
 
 

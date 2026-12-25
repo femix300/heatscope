@@ -134,7 +134,7 @@ field-level details, never a 500 and never silent truncation.
 | Input | Limit | Reason |
 | --- | --- | --- |
 | JSON request body | 1 MB | Polygon payloads are the largest legitimate bodies |
-| Polygon vertices | 1,000 per ring | Bounds geometry processing cost |
+| Polygon vertices | 1,000 total across all rings | Bounds geometry processing cost |
 | Polygon area | 2,500 km2 | Keeps grid generation and provider calls bounded |
 | Analysis date range | 92 days | Bounds provider data volume per job |
 | Grid resolution | 100 m to 1,000 m | Prevents cell-count explosion |
@@ -148,8 +148,12 @@ field-level details, never a 500 and never silent truncation.
 Additional input rules:
 
 - GeoJSON is validated with Shapely: geometry type, ring closure, self-intersection,
-  coordinate ranges (longitude -180 to 180, latitude -90 to 90). Invalid geometry
-  returns `INVALID_GEOMETRY`.
+  coordinate ranges (longitude -180 to 180, latitude -90 to 90), non-zero area, and
+  the vertex and area limits above. The geometry object may contain only `type` and
+  `coordinates`; extra members, including a `crs` naming another projection, are
+  rejected rather than read as EPSG:4326. Edges crossing the antimeridian (a
+  longitude jump over 180 degrees) are rejected because a single stored Polygon
+  cannot represent the split geometry. Invalid geometry returns `INVALID_GEOMETRY`.
 - Sorting and filtering use whitelisted fields only. Raw client strings never reach
   SQL. All queries are parameterised through SQLAlchemy; string-built SQL is banned,
   including in migrations and scripts.

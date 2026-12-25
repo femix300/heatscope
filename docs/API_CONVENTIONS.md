@@ -222,7 +222,7 @@ no longer needed is deprecated in this table and removed only in a new API versi
 | Code | HTTP | When to use it |
 | --- | --- | --- |
 | `VALIDATION_ERROR` | 400 | Request body, query, or path parameters fail schema validation. Always carries field details. |
-| `INVALID_GEOMETRY` | 400 | GeoJSON parses but the geometry is unusable: wrong type, self-intersecting, empty, out-of-range coordinates, or over vertex/area limits. |
+| `INVALID_GEOMETRY` | 400 | GeoJSON parses but the geometry is unusable: wrong type, self-intersecting, empty, zero-area, out-of-range coordinates, extra geometry members (including `crs`), an antimeridian-crossing edge, or over vertex/area limits. |
 | `INVALID_DATE_RANGE` | 400 | End date before start date, range longer than 92 days, or dates outside the provider's available history. |
 | `UNAUTHORIZED` | 401 | No credentials, expired access token, invalid signature, or revoked API key. |
 | `INVALID_CREDENTIALS` | 401 | Login failed. Deliberately does not say whether the email or the password was wrong. |
@@ -247,7 +247,10 @@ Mapping rules:
   field details. Raw Pydantic error output is never returned as-is; its shape is
   an implementation detail.
 - Database integrity errors are translated to `CONFLICT` or `LIMIT_EXCEEDED` as
-  appropriate. SQL error text never reaches the client.
+  appropriate. SQL error text never reaches the client. An integrity error that
+  escapes service-level translation is logged with its traceback and returned as
+  `CONFLICT` by a central handler, since the request already passed validation
+  and what failed is its fit with stored state and constraints.
 
 ## Validation rules
 
@@ -268,8 +271,12 @@ Mapping rules:
   in the schema where they only need request data, and in the service where they
   need stored state. Either way the error names the fields involved.
 - Geometry validation follows ARCHITECTURE.md: Polygon only, longitude-first,
-  valid and non-empty, vertex and area limits. Failures use `INVALID_GEOMETRY`,
-  not the generic `VALIDATION_ERROR`, so clients can give map-specific feedback.
+  valid and non-empty with non-zero area, only `type` and `coordinates` members
+  (a `crs` member is rejected, not reinterpreted), no antimeridian-crossing
+  edges, and the vertex limit (1,000 total across all rings by default) and area
+  limit. Ring orientation is normalised before storage and in responses.
+  Failures use `INVALID_GEOMETRY`, not the generic `VALIDATION_ERROR`, so
+  clients can give map-specific feedback.
 - Validation error details use the JSON field name the client sent (camelCase),
   not the internal Python name.
 

@@ -5,6 +5,7 @@ from typing import Any
 
 from geoalchemy2.shape import from_shape, to_shape
 from shapely.geometry import mapping
+from sqlalchemy.orm.exc import StaleDataError
 
 from app.core.errors import ErrorDetail, NotFoundError, ValidationAppError
 from app.core.logging import get_logger
@@ -109,14 +110,24 @@ class AreaService:
             validated = validate_polygon(geometry, self._max_vertices, self._max_area_km2)
             area.geometry = from_shape(validated.polygon, srid=4326)
             area.area_km2 = validated.area_km2
-        updated = await self._areas.update(area)
-        await self._uow.commit()
+        try:
+            updated = await self._areas.update(area)
+            await self._uow.commit()
+        except StaleDataError as error:
+            # A concurrent delete leaves the flush matching zero rows; the
+            # area is gone, which is the documented 404, not a 500.
+            await self._uow.rollback()
+            raise NotFoundError("Area was not found.") from error
         return _to_result(updated)
 
     async def delete_area(self, owner_id: uuid.UUID, area_id: uuid.UUID) -> None:
         area = await self._get_owned(owner_id, area_id)
-        await self._areas.delete(area)
-        await self._uow.commit()
+        try:
+            await self._areas.delete(area)
+            await self._uow.commit()
+        except StaleDataError as error:
+            await self._uow.rollback()
+            raise NotFoundError("Area was not found.") from error
 
     async def _get_owned(self, owner_id: uuid.UUID, area_id: uuid.UUID) -> Area:
         # Ownership is part of the query, so another user's area reads as missing.

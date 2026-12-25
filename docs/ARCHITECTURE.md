@@ -482,9 +482,16 @@ has passed or the condition clears.
 - Validation with Shapely before storage: geometry must be non-empty, valid
   (no self-intersection), closed rings, coordinates within longitude -180 to 180
   and latitude -90 to 90, vertex count at or below the configured maximum
-  (default 1000), and geodesic area at or below the configured maximum
-  (default 2500 square kilometres). Invalid geometry is rejected, never repaired
-  silently; a repaired polygon is a different area than the user drew.
+  (default 1000, total across all rings), and geodesic area above zero and at or
+  below the configured maximum (default 2500 square kilometres). The geometry
+  object may contain only `type` and `coordinates`; extra members, including a
+  `crs` naming another projection, are rejected. Edges crossing the antimeridian
+  (a longitude jump over 180 degrees) are rejected because a single stored
+  Polygon cannot represent the split geometry. Rings are oriented before area
+  calculation and storage (exterior counter-clockwise, holes clockwise) so hole
+  area subtracts regardless of input winding. Invalid geometry is otherwise
+  rejected, never repaired silently; a repaired polygon is a different area than
+  the user drew.
 - Storage: PostGIS `geometry(Polygon, 4326)` with a GiST index. Area and cell
   geometry columns always carry SRID 4326. A geometry without an SRID is a bug.
 - Grid generation and distance work happen in a projected CRS, because metres do

@@ -146,7 +146,7 @@ decision with a reason in the PR.
 | Variable | Required / default | Example placeholder | Notes |
 | --- | --- | --- | --- |
 | `ANALYSIS_MAX_AREA_KM2` | Default `2500` | `2500` | Polygon area cap, checked before enqueue. |
-| `ANALYSIS_MAX_POLYGON_VERTICES` | Default `1000` | `1000` | Vertex cap, checked before enqueue. |
+| `ANALYSIS_MAX_POLYGON_VERTICES` | Default `1000` | `1000` | Vertex cap, total across all rings, checked before enqueue. |
 | `ANALYSIS_MAX_DATE_RANGE_DAYS` | Default `92` | `92` | One season. Longer ranges are a product decision, not a config tweak. |
 | `ANALYSIS_MIN_RESOLUTION_METERS` | Default `100` | `100` | Synthetic grid spacing floor. Finer grids explode cell counts. |
 | `ANALYSIS_MAX_GRID_CELLS` | Default `10000` | `10000` | Hard cap computed before processing starts. |
