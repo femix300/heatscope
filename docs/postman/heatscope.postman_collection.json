@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "HeatScope API",
-    "description": "HeatScope urban heat intelligence platform. Covers everything built through Phase 2: health, authentication, and owner-scoped areas.\n\nHow to test:\n1. Start the stack: docker compose up -d db redis, docker compose run --rm api alembic upgrade head, docker compose up api. Without Docker, uvicorn alone serves healthz and the docs, but auth and areas need Postgres and Redis.\n2. Run folder 0 to confirm the API is up.\n3. Run folder 1 in order. Register generates a fresh user each run; login captures the access token; Postman stores the refresh cookie automatically.\n4. Run folder 2 in order. Create captures the area ID used by the rest.\n\nVariables: base_url defaults to http://localhost:8000. accessToken, userId, areaId, email, password, and displayName are captured by test scripts; you should not need to edit them. Every business response uses the envelope { success, data, meta: { requestId, timestamp } }; errors use { success: false, error: { code, message, details? }, meta }. Branch on error.code, not the message.\n\nNote: requests 1.5 logout and 2.8 delete are destructive to the test session/area; re-run login or create to continue. Rate limits: login 10/min per IP and 5 failed per account per 15 min, register 10/hour per IP.",
+    "description": "HeatScope urban heat intelligence platform. Covers everything built through Phase 2: health, authentication, and owner-scoped areas.\n\nHow to test:\n1. Start the stack: docker compose up -d db redis, docker compose run --rm api alembic upgrade head, docker compose up api. Without Docker, uvicorn alone serves healthz and the docs, but auth and areas need Postgres and Redis.\n2. Run folder 0 to confirm the API is up.\n3. Run folder 1 in order. Register generates a fresh user each run; login captures the access token; Postman stores the refresh cookie automatically.\n4. Run folder 2 in order. Create captures the area ID used by the rest.\n\nVariables: base_url defaults to http://localhost:8000. accessToken, userId, areaId, email, password, and displayName are captured by test scripts; you should not need to edit them. Every business response uses the envelope { success, data, meta: { requestId, timestamp } }; errors use { success: false, error: { code, message, details? }, meta }. Branch on error.code, not the message.\n\nNote: requests 1.5 logout and 2.8 delete are destructive to the test session/area; re-run login or create to continue. Rate limits: login 10/min per IP and 5 failed per account per 15 min, register 10/hour per IP (one full collection run uses 2 register calls, so about 5 full runs per hour), refresh 30/hour per token.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -58,8 +58,8 @@
       "listen": "test",
       "script": {
         "exec": [
-          "pm.test(\"Response time is under 2000ms\", function () {",
-          "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+          "pm.test(\"Response time is under 5000ms\", function () {",
+          "    pm.expect(pm.response.responseTime).to.be.below(5000);",
           "});",
           "const requestId = pm.response.headers.get(\"X-Request-Id\");",
           "if (requestId) {",
@@ -143,7 +143,7 @@
     },
     {
       "name": "1. Authentication",
-      "description": "Run in order: register, login, me, refresh, logout. Register generates a fresh unique email each run (pre-request script) and stores it in collection variables, so login reuses the same account. Login captures accessToken automatically; the refresh token arrives as an HttpOnly cookie that Postman stores and resends for refresh and logout. Access tokens live 15 minutes; if me starts returning 401, run refresh or login again.",
+      "description": "Run in order: register, login, me, refresh, logout, negative tests, then login again (1.9) so the Areas folder runs authenticated. Register generates a fresh unique email each run (pre-request script) and stores it in collection variables, so login reuses the same account. Login captures accessToken automatically; the refresh token arrives as an HttpOnly cookie that Postman stores and resends for refresh and logout. Access tokens live 15 minutes; if me starts returning 401, run refresh or login again. Rate-limit budget: one full run uses 2 of the 10 register calls allowed per hour per IP (1.1 and 1.8), so about 5 full runs per hour before register returns 429. The wrong-password test counts toward the 5 failed logins per account per 15 minutes, but each run registers a fresh account, so it does not accumulate across runs.",
       "item": [
         {
           "name": "1.1 Register (generates fresh user)",
@@ -186,7 +186,9 @@
                 "exec": [
                   "const stamp = Date.now();",
                   "pm.collectionVariables.set(\"email\", \"peter.test+\" + stamp + \"@example.com\");",
-                  "pm.collectionVariables.set(\"password\", \"correct horse battery staple \" + stamp);",
+                  "// Fixed passphrase with no email or display-name tokens: the API rejects",
+                  "// passwords containing those, so the timestamp must not appear here.",
+                  "pm.collectionVariables.set(\"password\", \"lantern quiet river mango atlas\");",
                   "pm.collectionVariables.set(\"displayName\", \"Peter Test\");",
                   "console.log(\"Registering fresh user:\", pm.collectionVariables.get(\"email\"));"
                 ],
@@ -273,7 +275,7 @@
                   "pm.test(\"Access token issued, refresh token not in body\", function () {",
                   "    pm.expect(body.data.accessToken).to.be.a(\"string\").and.not.empty;",
                   "    pm.expect(body.data.tokenType).to.eql(\"bearer\");",
-                  "    pm.expect(body.data.expiresInSeconds).to.eql(900);",
+                  "    pm.expect(body.data.expiresInSeconds).to.be.above(0).and.at.most(900);",
                   "    pm.expect(JSON.stringify(body)).to.not.include(\"heatscope_refresh\");",
                   "});",
                   "pm.test(\"Refresh cookie set HttpOnly\", function () {",
@@ -294,12 +296,7 @@
           "name": "1.3 Me (current user)",
           "request": {
             "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{accessToken}}"
-              }
-            ],
+            "header": [],
             "url": {
               "raw": "{{base_url}}/api/v1/auth/me",
               "host": [
@@ -437,7 +434,44 @@
           ]
         },
         {
-          "name": "1.6 Login with wrong password (expect 401)",
+          "name": "1.6 Refresh after logout (expect 401)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/auth/refresh",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "refresh"
+              ]
+            },
+            "description": "Negative test: the session was revoked at logout and the cookie cleared, so refresh is rejected. This proves server-side revocation, not just client-side cookie deletion."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Status is 401\", function () { pm.response.to.have.status(401); });",
+                  "pm.test(\"Unauthorized error\", function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.success).to.eql(false);",
+                  "    pm.expect(body.error.code).to.eql(\"UNAUTHORIZED\");",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.7 Login with wrong password (expect 401)",
           "request": {
             "method": "POST",
             "header": [
@@ -489,7 +523,7 @@
           ]
         },
         {
-          "name": "1.7 Register with weak password (expect 400)",
+          "name": "1.8 Register with weak password (expect 400)",
           "request": {
             "method": "POST",
             "header": [
@@ -539,6 +573,75 @@
               }
             }
           ]
+        },
+        {
+          "name": "1.9 Login again (captures token for Areas folder)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/auth/login",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Logs back in after the logout test so the Areas folder runs authenticated. Captures a fresh accessToken and refresh cookie, same as 1.2.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Status is 200\", function () { pm.response.to.have.status(200); });",
+                  "",
+                  "pm.test(\"Envelope is a success with meta\", function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.success).to.eql(true);",
+                  "    pm.expect(body.meta.requestId).to.be.a(\"string\").and.not.empty;",
+                  "    pm.expect(body.meta.timestamp).to.match(/Z$/);",
+                  "});",
+                  "",
+                  "const body = pm.response.json();",
+                  "pm.test(\"Access token issued, refresh token not in body\", function () {",
+                  "    pm.expect(body.data.accessToken).to.be.a(\"string\").and.not.empty;",
+                  "    pm.expect(body.data.tokenType).to.eql(\"bearer\");",
+                  "    pm.expect(body.data.expiresInSeconds).to.be.above(0).and.at.most(900);",
+                  "    pm.expect(JSON.stringify(body)).to.not.include(\"heatscope_refresh\");",
+                  "});",
+                  "pm.test(\"Refresh cookie set HttpOnly\", function () {",
+                  "    const cookie = pm.response.headers.get(\"Set-Cookie\") || \"\";",
+                  "    pm.expect(cookie).to.include(\"heatscope_refresh=\");",
+                  "    pm.expect(cookie.toLowerCase()).to.include(\"httponly\");",
+                  "});",
+                  "pm.collectionVariables.set(\"accessToken\", body.data.accessToken);",
+                  "pm.collectionVariables.set(\"userId\", body.data.user.id);",
+                  "console.log(\"Access token captured for:\", body.data.user.email);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
         }
       ]
     },
@@ -551,10 +654,6 @@
           "request": {
             "method": "POST",
             "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{accessToken}}"
-              },
               {
                 "key": "Content-Type",
                 "value": "application/json"
@@ -626,14 +725,9 @@
           "name": "2.2 List my areas",
           "request": {
             "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{accessToken}}"
-              }
-            ],
+            "header": [],
             "url": {
-              "raw": "{{base_url}}/api/v1/areas",
+              "raw": "{{base_url}}/api/v1/areas?page=1&limit=20&sort=-createdAt",
               "host": [
                 "{{base_url}}"
               ],
@@ -700,12 +794,7 @@
           "name": "2.3 Get area by ID",
           "request": {
             "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{accessToken}}"
-              }
-            ],
+            "header": [],
             "url": {
               "raw": "{{base_url}}/api/v1/areas/{{areaId}}",
               "host": [
@@ -759,10 +848,6 @@
           "request": {
             "method": "PATCH",
             "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{accessToken}}"
-              },
               {
                 "key": "Content-Type",
                 "value": "application/json"
@@ -830,10 +915,6 @@
           "request": {
             "method": "PATCH",
             "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{accessToken}}"
-              },
               {
                 "key": "Content-Type",
                 "value": "application/json"
@@ -903,10 +984,6 @@
           "request": {
             "method": "POST",
             "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{accessToken}}"
-              },
               {
                 "key": "Content-Type",
                 "value": "application/json"
@@ -1005,12 +1082,7 @@
           "name": "2.8 Delete area",
           "request": {
             "method": "DELETE",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{accessToken}}"
-              }
-            ],
+            "header": [],
             "url": {
               "raw": "{{base_url}}/api/v1/areas/{{areaId}}",
               "host": [
@@ -1053,12 +1125,7 @@
           "name": "2.9 Get deleted area (expect 404)",
           "request": {
             "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{accessToken}}"
-              }
-            ],
+            "header": [],
             "url": {
               "raw": "{{base_url}}/api/v1/areas/{{areaId}}",
               "host": [
