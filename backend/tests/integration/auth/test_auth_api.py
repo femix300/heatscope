@@ -210,3 +210,55 @@ async def test_auth_rate_limit_returns_429(api_client: AsyncClient) -> None:
     assert limited.status_code == 429
     assert limited.json()["error"]["code"] == "RATE_LIMITED"
     assert limited.headers["retry-after"]
+
+
+async def test_register_rate_limit_does_not_lock_out_login(api_client: AsyncClient) -> None:
+    # Register is 10 per hour per IP in its own bucket, separate from login.
+    for index in range(10):
+        await register(api_client, email=f"user{index}@example.com")
+    limited = await api_client.post(
+        "/api/v1/auth/register",
+        json={"email": "one-more@example.com", "password": PASSWORD},
+    )
+    assert limited.status_code == 429
+    assert limited.json()["error"]["code"] == "RATE_LIMITED"
+    assert limited.headers["x-ratelimit-limit"] == "10"
+    assert limited.headers["retry-after"]
+
+    data = await login(api_client, email="user0@example.com")
+    assert data["tokenType"] == "bearer"
+
+
+async def test_refresh_rate_limit_caps_token_replay(
+    api_client: AsyncClient, api_app: FastAPI
+) -> None:
+    await register(api_client)
+    await login(api_client)
+    refresh_token = api_client.cookies["heatscope_refresh"]
+    statuses = []
+    for _ in range(31):
+        response = await post_with_refresh_cookie(api_app, "/api/v1/auth/refresh", refresh_token)
+        statuses.append(response.status_code)
+    # First presentation rotates, replays are reuse (401) until the refresh
+    # bucket for that token (30 per hour) is exhausted.
+    assert statuses[0] == 200
+    assert statuses[1] == 401
+    assert statuses[-1] == 429
+
+
+async def test_cross_origin_login_is_rejected(api_client: AsyncClient) -> None:
+    await register(api_client)
+    forged = await api_client.post(
+        "/api/v1/auth/login",
+        json={"email": EMAIL, "password": PASSWORD},
+        headers={"Origin": "https://evil.example.com"},
+    )
+    assert forged.status_code == 403
+    assert forged.json()["error"]["code"] == "FORBIDDEN"
+
+    allowed = await api_client.post(
+        "/api/v1/auth/login",
+        json={"email": EMAIL, "password": PASSWORD},
+        headers={"Origin": "http://localhost:4200"},
+    )
+    assert allowed.status_code == 200, allowed.text

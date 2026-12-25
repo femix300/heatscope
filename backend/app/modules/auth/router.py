@@ -9,6 +9,7 @@ from app.core.dependencies import require_json_content_type
 from app.core.envelope import (
     Envelope,
     error_response,
+    forbidden_response,
     internal_error_response,
     payload_too_large_response,
     rate_limited_response,
@@ -93,6 +94,7 @@ def _set_refresh_cookie(response: Response, result: AuthResult, settings: Settin
             "VALIDATION_ERROR: invalid fields, a password under the minimum "
             "length, or a common password."
         ),
+        403: forbidden_response("FORBIDDEN: cross-origin request rejected."),
         409: error_response("CONFLICT: an account with this email already exists."),
         413: payload_too_large_response(),
         415: unsupported_media_type_response(),
@@ -124,6 +126,7 @@ async def register(payload: RegisterRequest, service: AuthServiceDep) -> JSONRes
         },
         400: validation_response(),
         401: unauthorized_response("INVALID_CREDENTIALS: email or password is incorrect."),
+        403: forbidden_response("FORBIDDEN: cross-origin request rejected."),
         413: payload_too_large_response(),
         415: unsupported_media_type_response(),
         429: rate_limited_response(),
@@ -150,6 +153,7 @@ async def login(
     responses={
         200: {"model": Envelope[UserResponse], "description": "The current user."},
         401: unauthorized_response("UNAUTHORIZED: access token missing, invalid, or expired."),
+        429: rate_limited_response(),
         500: internal_error_response(),
     },
 )
@@ -177,6 +181,8 @@ async def me(current_user: CurrentUser) -> JSONResponse:
         401: unauthorized_response(
             "UNAUTHORIZED: refresh cookie missing, invalid, expired, or reused."
         ),
+        403: forbidden_response("FORBIDDEN: cross-origin request rejected."),
+        429: rate_limited_response(),
         500: internal_error_response(),
     },
 )
@@ -201,6 +207,8 @@ async def refresh(request: Request, service: AuthServiceDep, settings: SettingsD
     ),
     responses={
         204: {"description": "Logged out; refresh cookie cleared. No body."},
+        403: forbidden_response("FORBIDDEN: cross-origin request rejected."),
+        429: rate_limited_response(),
         500: internal_error_response(),
     },
 )

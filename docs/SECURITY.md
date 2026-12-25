@@ -162,6 +162,10 @@ Additional input rules:
   Those fields are absent from request schemas entirely.
 - Output is shaped by response schemas. Password hashes, token hashes, API key
   hashes, internal notes, and soft-delete markers never appear in responses.
+- The body size limit counts bytes on the request stream, not just the
+  `Content-Length` header, so chunked transfer encoding cannot bypass it.
+  Oversized bodies return 413 `PAYLOAD_TOO_LARGE` before routing, CSRF, or
+  rate-limit checks parse or count them.
 
 ## Rate limiting
 
@@ -173,21 +177,60 @@ for authenticated traffic, returning 429 with the standard error envelope and a
 | --- | --- |
 | Login | 5 attempts per 15 minutes per account, 10 per minute per IP |
 | Register | 10 per hour per IP |
-| Refresh | 30 per hour per session |
-| Analysis submission | 20 per hour per user |
+| Refresh | 30 per hour per presented refresh token |
+| Analysis submission | 20 per hour per user (deferred: no analysis endpoint yet) |
 | General authenticated API | 300 requests per minute per user |
-| API key traffic | 120 requests per minute per key |
+| API key traffic | 120 requests per minute per key (deferred: no API keys yet) |
 | Unauthenticated API | 60 requests per minute per IP |
 
+Login, register, and refresh are separate buckets, so abuse of one cannot lock
+out the others from a shared NAT address. The per-account login bucket is keyed
+by the SHA-256 hash of the normalised email, so Redis keys and logs hold no
+email addresses. Refresh is keyed by the hash of the presented token, which
+caps replay of one token; it also counts against the unauthenticated IP
+bucket, because a fresh garbage cookie per request would otherwise mint a
+fresh bucket each time. Logout counts against the unauthenticated IP bucket.
+The general buckets cover everything else under the API prefix: a request with
+a valid access token counts per user, anything else per IP. Operational
+endpoints (`/healthz`, `/readyz`) are not limited. Responses on limited
+endpoints carry `X-RateLimit-Limit` and `X-RateLimit-Remaining` for the most
+specific bucket that applied, exposed to browser clients through CORS.
+
+Client IP identity only honours `X-Forwarded-For` when `TRUSTED_PROXY_COUNT`
+is set: the entry that many places from the end of the header is the first
+address a trusted proxy observed, and anything before it is client-supplied
+and ignored. A selected entry that is not a valid IP falls back to the peer
+address. IPv6 identities are normalised to their /64, since one host commonly
+controls the whole /64 and can rotate through it; IPv4 addresses are used
+as-is.
+
+The Redis limiter has socket connect and read timeouts
+(`RATE_LIMIT_REDIS_TIMEOUT_SECONDS`, default 1 second) so a stalled Redis
+cannot hang an auth request. If Redis is unreachable, limiting falls back to
+an in-process fixed window rather than failing open (unlimited credential
+stuffing) or closed (every login locked out); during an outage the effective
+limit is the configured limit times the worker count, and counts reset to the
+Redis values when it recovers.
+
 Rate limiting is a cost and abuse control, not a substitute for authorization.
-Limits live in config. Hitting a limit is logged with the identity and endpoint,
-without request bodies.
+Limits live in config. Hitting a limit is logged with the bucket, identity
+(hashed where the identity is an email or token), and endpoint, without
+request bodies or secrets.
 
 ## CORS and security headers
 
 - CORS allowlist contains only known frontend origins, configured per environment.
   Wildcard origins are never combined with credentials; in production there is no
   wildcard at all.
+- CSRF: `POST /auth/login`, `/auth/register`, `/auth/refresh`, and
+  `/auth/logout` validate the `Origin` header (falling back to `Referer`)
+  against the CORS allowlist and reject an unlisted origin with 403
+  `FORBIDDEN`, before rate limiting so a forged request cannot consume the
+  victim's bucket. SameSite alone would leave a gap if
+  `COOKIE_SAMESITE=none` were ever configured, and login CSRF needs no cookie
+  at all. A request with neither header is allowed: browsers always send
+  `Origin` on POST, so its absence means a non-browser client, which cannot
+  be tricked into a forged request.
 - Security headers are set by middleware on every response:
   `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
   `Referrer-Policy: no-referrer`, and `Strict-Transport-Security` in production

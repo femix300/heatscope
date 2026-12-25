@@ -324,6 +324,10 @@ Mapping rules:
   the refresh token, and returns a new access token. `POST /auth/logout` revokes
   the refresh token server-side and clears the cookie. Refresh tokens are never
   returned in a response body and never accepted from a header or query parameter.
+- `POST /auth/login`, `/auth/register`, `/auth/refresh`, and `/auth/logout`
+  reject a browser `Origin` (or `Referer`, when `Origin` is absent) that is not
+  on the CORS allowlist with 403 `FORBIDDEN`. Requests with neither header,
+  which means non-browser clients, are allowed.
 - API keys, when enabled, are sent as `X-API-Key: <key>`. A request carries either a
   bearer token or an API key, not both; sending both is a 400. API keys are shown
   in full exactly once at creation and stored hashed.
@@ -366,14 +370,18 @@ configurable in settings:
 
 | Bucket | Limit | Applies to |
 | --- | --- | --- |
-| Auth | 10 requests per minute per IP | `POST /auth/login`, `POST /auth/register` |
-| Analysis submission | 20 requests per hour per user | `POST /api/v1/analyses` |
-| General authenticated | 300 requests per minute per user | All other `/api/v1` endpoints |
-| General unauthenticated | 60 requests per minute per IP | Public endpoints |
+| Login per IP | 10 requests per minute per IP | `POST /auth/login` |
+| Login per account | 5 requests per 15 minutes per account | `POST /auth/login` |
+| Register | 10 requests per hour per IP | `POST /auth/register` |
+| Refresh | 30 requests per hour per presented refresh token | `POST /auth/refresh` |
+| Analysis submission | 20 requests per hour per user | `POST /api/v1/analyses` (deferred until the endpoint exists) |
+| General authenticated | 300 requests per minute per user | All other `/api/v1` endpoints with a valid access token |
+| General unauthenticated | 60 requests per minute per IP | All other `/api/v1` endpoints without one; refresh and logout also count here |
 
 - Exceeding a limit returns 429 with code `RATE_LIMITED` and a `Retry-After`
   header. Responses include `X-RateLimit-Limit` and `X-RateLimit-Remaining` on
-  limited endpoints so clients can back off before being rejected.
+  limited endpoints, for the most specific bucket that applied, so clients can
+  back off before being rejected. All three headers are exposed through CORS.
 - Rate limiting is abuse protection, not a pricing mechanism. Limits are set high
   enough that normal dashboard use never reaches them; hitting one indicates a
   client bug or abuse, and the logs should make which one obvious.

@@ -91,3 +91,25 @@ def test_production_rejects_placeholder_jwt_secret() -> None:
 def test_test_environment_requires_separate_test_database() -> None:
     with pytest.raises(ValidationError, match="TEST_DATABASE_URL"):
         make_settings(app_env=AppEnv.TEST, test_database_url=None)
+
+
+def test_rate_limit_defaults_match_security_doc() -> None:
+    settings = make_settings()
+    assert settings.rate_limit_default_per_minute == 300
+    assert settings.rate_limit_unauthenticated_per_minute == 60
+    assert settings.rate_limit_login_ip_per_minute == 10
+    assert settings.rate_limit_login_account_per_15_minutes == 5
+    assert settings.rate_limit_register_per_hour == 10
+    assert settings.rate_limit_refresh_per_hour == 30
+    assert settings.rate_limit_redis_timeout_seconds == 1.0
+
+
+def test_legacy_auth_rate_limit_env_name_still_works(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("RATE_LIMIT_LOGIN_IP_PER_MINUTE", raising=False)
+    monkeypatch.setenv("RATE_LIMIT_AUTH_PER_MINUTE", "7")
+    assert make_settings().rate_limit_login_ip_per_minute == 7
+    # The new name wins when both are set.
+    monkeypatch.setenv("RATE_LIMIT_LOGIN_IP_PER_MINUTE", "9")
+    assert make_settings().rate_limit_login_ip_per_minute == 9

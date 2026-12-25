@@ -96,6 +96,10 @@ def error_response(description: str, headers: dict[str, Any] | None = None) -> d
     return entry
 
 
+def forbidden_response(description: str) -> dict[str, Any]:
+    return error_response(description)
+
+
 def unauthorized_response(description: str) -> dict[str, Any]:
     return error_response(
         description,

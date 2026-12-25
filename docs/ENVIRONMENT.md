@@ -132,10 +132,15 @@ variable. If a setting appears to need a PostGIS toggle, the design is wrong.
 
 | Variable | Required / default | Example placeholder | Notes |
 | --- | --- | --- | --- |
-| `RATE_LIMIT_ENABLED` | Default `true` | `true` | May be disabled in test only. Production with `false` fails validation. |
-| `RATE_LIMIT_DEFAULT_PER_MINUTE` | Default `300` | `300` | Per authenticated user; unauthenticated traffic is limited to 60 per minute per IP. |
-| `RATE_LIMIT_AUTH_PER_MINUTE` | Default `10` | `10` | Login, register, refresh. Stricter on purpose. |
-| `RATE_LIMIT_ANALYSIS_SUBMIT_PER_HOUR` | Default `20` | `20` | Analysis submission is the expensive operation; limit it separately. |
+| `RATE_LIMIT_ENABLED` | Default `true` | `true` | May be disabled in test only. Production with `false` fails validation. CSRF origin checks stay on either way. |
+| `RATE_LIMIT_DEFAULT_PER_MINUTE` | Default `300` | `300` | General authenticated bucket, per user. |
+| `RATE_LIMIT_UNAUTHENTICATED_PER_MINUTE` | Default `60` | `60` | General unauthenticated bucket, per IP. Refresh and logout also count against it. |
+| `RATE_LIMIT_LOGIN_IP_PER_MINUTE` | Default `10` | `10` | Login attempts per IP. The old name `RATE_LIMIT_AUTH_PER_MINUTE` is still accepted as an alias; the new name wins when both are set. |
+| `RATE_LIMIT_LOGIN_ACCOUNT_PER_15_MINUTES` | Default `5` | `5` | Login attempts per account, keyed by hashed normalised email. The credential-stuffing control. |
+| `RATE_LIMIT_REGISTER_PER_HOUR` | Default `10` | `10` | Registrations per IP, in a bucket separate from login. |
+| `RATE_LIMIT_REFRESH_PER_HOUR` | Default `30` | `30` | Refresh attempts per presented refresh token (hashed). |
+| `RATE_LIMIT_ANALYSIS_SUBMIT_PER_HOUR` | Default `20` | `20` | Analysis submission is the expensive operation; limit it separately. Not enforced until the analysis endpoint exists. |
+| `RATE_LIMIT_REDIS_TIMEOUT_SECONDS` | Default `1` | `1` | Redis connect and read timeout for the limiter. On timeout or connection failure, limiting falls back to an in-process window per worker. |
 
 ### Analysis and geospatial limits
 

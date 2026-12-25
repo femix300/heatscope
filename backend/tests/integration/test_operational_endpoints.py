@@ -100,3 +100,23 @@ async def test_validation_failure_returns_field_details(settings: Settings) -> N
     body = response.json()
     assert body["error"]["code"] == "VALIDATION_ERROR"
     assert body["error"]["details"][0]["field"] == "name"
+
+
+async def test_chunked_oversized_body_is_rejected(settings: Settings) -> None:
+    async def chunks() -> AsyncIterator[bytes]:
+        yield b"x" * 700
+        yield b"y" * 700
+
+    small_limit_settings = settings.model_copy(update={"request_body_limit_bytes": 1024})
+    app = create_app(settings=small_limit_settings, readiness_checks={})
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://testserver") as test_client:
+        # An async generator body is sent chunked, with no Content-Length
+        # for the size limit to trust.
+        response = await test_client.post(
+            "/api/v1/anything",
+            content=chunks(),
+            headers={"Content-Type": "application/json"},
+        )
+    assert response.status_code == 413
+    assert response.json()["error"]["code"] == "PAYLOAD_TOO_LARGE"

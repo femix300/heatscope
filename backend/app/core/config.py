@@ -4,7 +4,7 @@ from functools import lru_cache
 from typing import Annotated, Self
 from urllib.parse import urlparse
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
@@ -57,6 +57,7 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         extra="ignore",
         case_sensitive=False,
+        populate_by_name=True,
     )
 
     app_env: AppEnv
@@ -102,9 +103,27 @@ class Settings(BaseSettings):
     cors_allow_credentials: bool = True
 
     rate_limit_enabled: bool = True
+    # General buckets: authenticated per user, unauthenticated per IP.
     rate_limit_default_per_minute: int = Field(default=300, ge=1)
-    rate_limit_auth_per_minute: int = Field(default=10, ge=1)
+    rate_limit_unauthenticated_per_minute: int = Field(default=60, ge=1)
+    # Login and register are separate buckets so register spam from a shared
+    # NAT cannot lock out logins, and vice versa. The login IP setting keeps
+    # the old RATE_LIMIT_AUTH_PER_MINUTE name as an alias so existing
+    # deployments keep their configured value instead of silently resetting.
+    rate_limit_login_ip_per_minute: int = Field(
+        default=10,
+        ge=1,
+        validation_alias=AliasChoices(
+            "rate_limit_login_ip_per_minute", "rate_limit_auth_per_minute"
+        ),
+    )
+    rate_limit_login_account_per_15_minutes: int = Field(default=5, ge=1)
+    rate_limit_register_per_hour: int = Field(default=10, ge=1)
+    rate_limit_refresh_per_hour: int = Field(default=30, ge=1)
     rate_limit_analysis_submit_per_hour: int = Field(default=20, ge=1)
+    # Bounds both connecting to Redis and waiting on a reply, so a stalled
+    # Redis cannot hang an auth request.
+    rate_limit_redis_timeout_seconds: float = Field(default=1.0, gt=0, le=10)
 
     analysis_max_area_km2: float = Field(default=2500, gt=0)
     analysis_max_polygon_vertices: int = Field(default=1000, ge=4)

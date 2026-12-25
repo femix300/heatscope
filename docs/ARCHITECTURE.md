@@ -334,21 +334,26 @@ architecture change and updates this document in the same PR.
 3. **CORS.** Allowlist of known frontend origins from settings. Never a wildcard
    origin combined with credentials. Preflight requests are answered here and do
    not reach routers or rate limiting.
-4. **Body size limit.** JSON bodies are capped (1 MB by default, from settings).
-   Oversized bodies are rejected before parsing, so a large payload cannot consume
-   memory in validation. File upload endpoints, when they exist, have their own
-   separate limits and do not use the JSON path.
-5. **Request logging.** One structured log line per request on completion: method,
+4. **Request logging.** One structured log line per request on completion: method,
    path, status, duration, request ID, and authenticated user ID when present.
    `Authorization` and `Cookie` headers are never logged. Query strings are logged
    only after redacting known sensitive parameter names.
-6. **Rate limiting.** Per-IP limits for unauthenticated traffic and per-user limits
-   for authenticated traffic, with stricter buckets for auth endpoints and analysis
-   submission (see API_CONVENTIONS.md for the numbers). Runs after authentication
-   context is resolvable and before routing does real work.
-7. **Routers.** The `/api/v1` business routes and the unversioned operational
+5. **Body size limit.** JSON bodies are capped (1 MB by default, from settings),
+   counted on the request stream so chunked encoding cannot bypass the cap.
+   Oversized bodies are rejected before parsing, so a large payload cannot consume
+   memory in validation. File upload endpoints, when they exist, have their own
+   separate limits and do not use the JSON path.
+6. **CSRF origin check.** Login, register, refresh, and logout reject an
+   `Origin` or `Referer` that is not on the CORS allowlist (see SECURITY.md).
+   Runs before rate limiting so a forged request cannot consume a bucket.
+7. **Rate limiting.** Separate buckets for login (per IP and per account),
+   register, and refresh, plus general per-user and per-IP buckets for the rest
+   of the API prefix (see API_CONVENTIONS.md for the numbers). The authenticated
+   bucket is chosen by verifying the access token here; the router dependency
+   still performs the authoritative authentication and user lookup.
+8. **Routers.** The `/api/v1` business routes and the unversioned operational
    routes.
-8. **Exception handlers.** Registered for `AppError`, validation failures, and
+9. **Exception handlers.** Registered for `AppError`, validation failures, and
    unhandled exceptions. This is the only place errors become HTTP responses. It
    is conceptually last: anything raised inside routing or services lands here.
 

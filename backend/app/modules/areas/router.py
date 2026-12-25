@@ -10,6 +10,7 @@ from app.core.envelope import (
     error_response,
     internal_error_response,
     payload_too_large_response,
+    rate_limited_response,
     success_envelope,
     unauthorized_response,
     unsupported_media_type_response,
@@ -82,6 +83,7 @@ def _area_body(result: AreaResult) -> dict[str, Any]:
         401: unauthorized_response(_UNAUTHORIZED),
         413: payload_too_large_response(),
         415: unsupported_media_type_response(),
+        429: rate_limited_response(),
         500: internal_error_response(),
     },
 )
@@ -116,6 +118,7 @@ async def create_area(
             "VALIDATION_ERROR: page, limit, or sort outside the allowed values."
         ),
         401: unauthorized_response(_UNAUTHORIZED),
+        429: rate_limited_response(),
         500: internal_error_response(),
     },
 )
@@ -150,6 +153,7 @@ async def list_areas(
         400: validation_response("VALIDATION_ERROR: areaId is not a valid UUID."),
         401: unauthorized_response(_UNAUTHORIZED),
         404: error_response(_NOT_FOUND),
+        429: rate_limited_response(),
         500: internal_error_response(),
     },
 )
@@ -178,6 +182,7 @@ async def get_area(
         404: error_response(_NOT_FOUND),
         413: payload_too_large_response(),
         415: unsupported_media_type_response(),
+        429: rate_limited_response(),
         500: internal_error_response(),
     },
 )
@@ -201,6 +206,7 @@ async def update_area(
         400: validation_response("VALIDATION_ERROR: areaId is not a valid UUID."),
         401: unauthorized_response(_UNAUTHORIZED),
         404: error_response(_NOT_FOUND),
+        429: rate_limited_response(),
         500: internal_error_response(),
     },
 )

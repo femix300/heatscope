@@ -28,6 +28,7 @@ from app.core.errors import (
 from app.core.logging import configure_logging, get_logger
 from app.core.middleware import (
     BodySizeLimitMiddleware,
+    CsrfOriginMiddleware,
     RateLimitMiddleware,
     RequestIdMiddleware,
     RequestLoggingMiddleware,
@@ -86,7 +87,7 @@ def create_app(
         else _default_readiness_checks(app, resolved_settings)
     )
 
-    _install_middleware(app, resolved_settings)
+    _install_middleware(app, resolved_settings, app.state.rate_limiter)
     _install_exception_handlers(app)
     _install_operational_routes(app)
     api_router = APIRouter()
@@ -124,10 +125,14 @@ def _install_openapi(app: FastAPI, settings: Settings) -> None:
     app.openapi = custom_openapi  # type: ignore[method-assign]
 
 
-def _install_middleware(app: FastAPI, settings: Settings) -> None:
+def _install_middleware(app: FastAPI, settings: Settings, rate_limiter: RateLimiter) -> None:
     # Starlette runs the last added middleware first; add in reverse documented order.
+    # Body size runs before CSRF and rate limiting so neither parses or counts
+    # an oversized body, and CSRF runs before rate limiting so a forged
+    # cross-origin request cannot consume the victim's bucket.
+    app.add_middleware(RateLimitMiddleware, settings=settings, rate_limiter=rate_limiter)
+    app.add_middleware(CsrfOriginMiddleware, settings=settings)
     app.add_middleware(BodySizeLimitMiddleware, limit_bytes=settings.request_body_limit_bytes)
-    app.add_middleware(RateLimitMiddleware, settings=settings)
     app.add_middleware(RequestLoggingMiddleware, settings=settings)
     app.add_middleware(
         CORSMiddleware,
@@ -135,6 +140,12 @@ def _install_middleware(app: FastAPI, settings: Settings) -> None:
         allow_credentials=settings.cors_allow_credentials,
         allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-API-Key"],
+        expose_headers=[
+            "Retry-After",
+            "X-RateLimit-Limit",
+            "X-RateLimit-Remaining",
+            settings.request_id_header,
+        ],
     )
     app.add_middleware(SecurityHeadersMiddleware, settings=settings)
     app.add_middleware(RequestIdMiddleware, header_name=settings.request_id_header)

@@ -7,26 +7,8 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.core.config import Settings
-from app.core.rate_limit import RateLimitDecision
+from app.core.rate_limit import InMemoryRateLimiter
 from app.main import create_app
-
-
-class InMemoryRateLimiter:
-    def __init__(self) -> None:
-        self.counts: dict[tuple[str, str], int] = {}
-
-    async def check(
-        self, bucket: str, identity: str, limit: int, window_seconds: int
-    ) -> RateLimitDecision:
-        key = (bucket, identity)
-        self.counts[key] = self.counts.get(key, 0) + 1
-        count = self.counts[key]
-        return RateLimitDecision(
-            allowed=count <= limit,
-            limit=limit,
-            remaining=max(limit - count, 0),
-            retry_after_seconds=window_seconds if count > limit else 0,
-        )
 
 
 @pytest.fixture
