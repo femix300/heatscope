@@ -1,21 +1,46 @@
+import asyncio
+import contextlib
 import hashlib
 import secrets
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import ParamSpec, Protocol, TypeVar
 
 import jwt
-from argon2 import PasswordHasher
+from argon2 import PasswordHasher, Type
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
 
 from app.core.config import Settings
-from app.core.errors import UnauthorizedError
+from app.core.errors import RateLimitedError, UnauthorizedError
 
-_password_hasher = PasswordHasher()
+# Pinned in code, not config, so a deployment cannot weaken them and a library
+# upgrade cannot change them silently. Raising them later is safe: parameters
+# are encoded in each hash and login rehashes transparently.
+ARGON2_TIME_COST = 3
+ARGON2_MEMORY_COST_KIB = 65536
+ARGON2_PARALLELISM = 4
+ARGON2_HASH_LENGTH = 32
+ARGON2_SALT_LENGTH = 16
+
+# Each hash holds ARGON2_MEMORY_COST_KIB of memory for its duration, so
+# concurrency is bounded by memory as much as by CPU.
+MAX_CONCURRENT_PASSWORD_HASHES = 4
+
+_password_hasher = PasswordHasher(
+    time_cost=ARGON2_TIME_COST,
+    memory_cost=ARGON2_MEMORY_COST_KIB,
+    parallelism=ARGON2_PARALLELISM,
+    hash_len=ARGON2_HASH_LENGTH,
+    salt_len=ARGON2_SALT_LENGTH,
+    type=Type.ID,
+)
 
 # Verified against when a login email does not exist, so unknown-email and
-# wrong-password failures take the same time and return the same error.
-_DUMMY_PASSWORD_HASH = (
+# wrong-password failures take the same time and return the same error. Its
+# encoded parameters must match the pinned ones above or the timing differs.
+DUMMY_PASSWORD_HASH = (
     "$argon2id$v=19$m=65536,t=3,p=4$5MlWXuDWthEuEooz3zuunw$"
     "MkZ95SbuL510CBOlxPYzh6Rt7/gPnS6uBb7gnjx8+VI"
 )
@@ -59,26 +84,79 @@ COMMON_PASSWORDS = frozenset(
 )
 
 
-def hash_password(password: str) -> str:
+def _hash_password(password: str) -> str:
     return _password_hasher.hash(password)
 
 
-def verify_password(password: str, password_hash: str) -> bool:
+def _verify_password(password: str, password_hash: str) -> bool:
     try:
         return _password_hasher.verify(password_hash, password)
     except (VerifyMismatchError, VerificationError, InvalidHashError):
         return False
 
 
-def verify_dummy_password(password: str) -> None:
-    verify_password(password, _DUMMY_PASSWORD_HASH)
+def _verify_dummy_password(password: str) -> None:
+    _verify_password(password, DUMMY_PASSWORD_HASH)
 
 
-def password_needs_rehash(password_hash: str) -> bool:
-    try:
-        return _password_hasher.check_needs_rehash(password_hash)
-    except InvalidHashError:
-        return True
+class PasswordHashing(Protocol):
+    async def hash_password(self, password: str) -> str: ...
+    async def verify_password(self, password: str, password_hash: str) -> bool: ...
+    async def verify_dummy_password(self, password: str) -> None: ...
+    def password_needs_rehash(self, password_hash: str) -> bool: ...
+
+
+_P = ParamSpec("_P")
+_T = TypeVar("_T")
+
+
+class BoundedPasswordHasher:
+    """Argon2 in worker threads, at most max_concurrent at a time.
+
+    Hashing is hundreds of milliseconds of CPU; on the event loop it stalls
+    every other request in the worker, health checks included. Excess work is
+    shed with 429 rather than queued, so a login flood cannot build an
+    unbounded backlog of memory-hard hashes.
+    """
+
+    def __init__(self, max_concurrent: int = MAX_CONCURRENT_PASSWORD_HASHES) -> None:
+        if max_concurrent < 1:
+            raise ValueError("max_concurrent must be at least 1")
+        self._semaphore = asyncio.Semaphore(max_concurrent)
+
+    async def hash_password(self, password: str) -> str:
+        return await self._run(_hash_password, password)
+
+    async def verify_password(self, password: str, password_hash: str) -> bool:
+        return await self._run(_verify_password, password, password_hash)
+
+    async def verify_dummy_password(self, password: str) -> None:
+        await self._run(_verify_dummy_password, password)
+
+    def password_needs_rehash(self, password_hash: str) -> bool:
+        # Parses the encoded parameters only; no hashing, so no thread needed.
+        try:
+            return _password_hasher.check_needs_rehash(password_hash)
+        except InvalidHashError:
+            return True
+
+    async def _run(self, function: Callable[_P, _T], *args: _P.args, **kwargs: _P.kwargs) -> _T:
+        # Acquire only when a slot is free: that path does not suspend, so the
+        # check and the acquire are atomic and no waiter queue ever forms.
+        if self._semaphore.locked():
+            raise RateLimitedError(retry_after_seconds=1)
+        await self._semaphore.acquire()
+        task = asyncio.ensure_future(asyncio.to_thread(function, *args, **kwargs))
+        try:
+            return await asyncio.shield(task)
+        except asyncio.CancelledError:
+            # The thread cannot be cancelled; hold the slot until it finishes
+            # so cancelled requests cannot bypass the concurrency bound.
+            with contextlib.suppress(Exception):
+                await asyncio.shield(task)
+            raise
+        finally:
+            self._semaphore.release()
 
 
 def is_common_password(password: str) -> bool:

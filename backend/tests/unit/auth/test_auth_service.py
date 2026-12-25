@@ -155,3 +155,45 @@ async def test_rotated_token_after_expiry_is_not_logged_as_reuse(
     with caplog.at_level(logging.WARNING, logger="app.auth"), pytest.raises(UnauthorizedError):
         await service.refresh(first.refresh_token)
     assert "refresh_token_reuse_detected" not in [record.getMessage() for record in caplog.records]
+
+
+class RecordingPasswordHasher:
+    def __init__(self, unit_of_work: FakeUnitOfWork) -> None:
+        self._unit_of_work = unit_of_work
+        self.releases_when_hashing: list[int] = []
+
+    async def hash_password(self, password: str) -> str:
+        self.releases_when_hashing.append(self._unit_of_work.releases)
+        return "recorded-hash"
+
+    async def verify_password(self, password: str, password_hash: str) -> bool:
+        self.releases_when_hashing.append(self._unit_of_work.releases)
+        return True
+
+    async def verify_dummy_password(self, password: str) -> None:
+        self.releases_when_hashing.append(self._unit_of_work.releases)
+
+    def password_needs_rehash(self, password_hash: str) -> bool:
+        return False
+
+
+async def test_register_and_login_release_the_transaction_before_hashing(
+    settings: Settings, clock: Clock
+) -> None:
+    unit_of_work = FakeUnitOfWork()
+    hasher = RecordingPasswordHasher(unit_of_work)
+    service = AuthService(
+        users=FakeUserRepository(),
+        sessions=FakeRefreshSessionRepository(),
+        unit_of_work=unit_of_work,
+        settings=settings,
+        clock=clock,
+        password_hasher=hasher,
+    )
+
+    await service.register("peter@example.com", PASSWORD, None)
+    await service.login("peter@example.com", PASSWORD)
+
+    # Each hash or verify ran after its read transaction was released, so no
+    # pooled connection is held across Argon2.
+    assert hasher.releases_when_hashing == [1, 2]

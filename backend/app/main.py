@@ -29,6 +29,7 @@ from app.core.middleware import (
     SecurityHeadersMiddleware,
 )
 from app.core.rate_limit import RateLimiter, RedisRateLimiter
+from app.core.security import BoundedPasswordHasher, PasswordHashing
 from app.db.session import create_engine, create_session_factory
 from app.modules.areas.router import router as areas_router
 from app.modules.auth.router import router as auth_router
@@ -41,6 +42,7 @@ def create_app(
     settings: Settings | None = None,
     readiness_checks: Mapping[str, ReadinessCheck] | None = None,
     rate_limiter: RateLimiter | None = None,
+    password_hasher: PasswordHashing | None = None,
 ) -> FastAPI:
     resolved_settings = settings or get_settings()
     configure_logging(resolved_settings)
@@ -56,6 +58,9 @@ def create_app(
     app.state.engine = engine
     app.state.session_factory = create_session_factory(engine)
     app.state.rate_limiter = rate_limiter or RedisRateLimiter(resolved_settings)
+    # One hasher per worker so the hashing concurrency bound is shared across
+    # requests instead of resetting per request.
+    app.state.password_hasher = password_hasher or BoundedPasswordHasher()
     app.state.readiness_checks = (
         dict(readiness_checks)
         if readiness_checks is not None

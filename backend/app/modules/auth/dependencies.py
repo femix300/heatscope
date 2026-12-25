@@ -24,11 +24,13 @@ def get_auth_service(
     request: Request,
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> AuthService:
+    password_hasher: security.PasswordHashing = request.app.state.password_hasher
     return AuthService(
         users=SqlAlchemyUserRepository(session),
         sessions=SqlAlchemyRefreshSessionRepository(session),
         unit_of_work=SqlAlchemyUnitOfWork(session),
         settings=get_settings(request),
+        password_hasher=password_hasher,
     )
 
 

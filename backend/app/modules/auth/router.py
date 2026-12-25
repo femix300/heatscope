@@ -70,7 +70,10 @@ async def login(
     payload: LoginRequest, service: AuthServiceDep, settings: SettingsDep
 ) -> JSONResponse:
     result = await service.login(payload.email, payload.password)
-    response = JSONResponse(content=success_envelope(_auth_body(result, settings)))
+    response = JSONResponse(
+        content=success_envelope(_auth_body(result, settings)),
+        headers={"Cache-Control": "no-store"},
+    )
     _set_refresh_cookie(response, result, settings)
     return response
 
@@ -84,7 +87,10 @@ async def me(current_user: CurrentUser) -> JSONResponse:
 @router.post("/refresh", summary="Rotate the refresh token and issue a new access token")
 async def refresh(request: Request, service: AuthServiceDep, settings: SettingsDep) -> JSONResponse:
     result = await service.refresh(request.cookies.get(settings.refresh_cookie_name))
-    response = JSONResponse(content=success_envelope(_auth_body(result, settings)))
+    response = JSONResponse(
+        content=success_envelope(_auth_body(result, settings)),
+        headers={"Cache-Control": "no-store"},
+    )
     _set_refresh_cookie(response, result, settings)
     return response
 

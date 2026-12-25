@@ -38,11 +38,15 @@ class AuthService:
         unit_of_work: UnitOfWork,
         settings: Settings,
         clock: Callable[[], datetime] | None = None,
+        password_hasher: security.PasswordHashing | None = None,
     ) -> None:
         self._users = users
         self._sessions = sessions
         self._uow = unit_of_work
         self._settings = settings
+        # The app injects one shared hasher so its bound is per worker, not
+        # per request; the default keeps direct construction working in tests.
+        self._password_hasher = password_hasher or security.BoundedPasswordHasher()
         self._clock = clock or (lambda: datetime.now(UTC))
 
     async def register(self, email: str, password: str, display_name: str | None) -> User:
@@ -64,10 +68,15 @@ class AuthService:
             )
         if await self._users.get_by_email(email) is not None:
             raise ConflictError("An account with this email already exists.")
+        # Hashing is slow; do not hold the pooled connection across it. The
+        # duplicate check races a concurrent register either way and the
+        # unique constraint below is what actually decides.
+        await self._uow.release()
+        password_hash = await self._password_hasher.hash_password(password)
         user = User(
             id=uuid.uuid4(),
             email=email,
-            password_hash=security.hash_password(password),
+            password_hash=password_hash,
             display_name=display_name,
             role=UserRole.USER.value,
             is_active=True,
@@ -86,17 +95,21 @@ class AuthService:
 
     async def login(self, email: str, password: str) -> AuthResult:
         user = await self._users.get_by_email(email)
+        # End the read transaction before verifying, so the pooled connection
+        # is not held across the hash; loaded user fields stay readable.
+        await self._uow.release()
         if user is None or not user.is_active:
-            security.verify_dummy_password(password)
+            await self._password_hasher.verify_dummy_password(password)
             raise InvalidCredentialsError()
-        if not security.verify_password(password, user.password_hash):
+        if not await self._password_hasher.verify_password(password, user.password_hash):
             logger.warning(
                 "login_failed",
                 extra={"event": "login_failed", "user_id": str(user.id)},
             )
             raise InvalidCredentialsError()
-        if security.password_needs_rehash(user.password_hash):
-            await self._users.update_password_hash(user.id, security.hash_password(password))
+        if self._password_hasher.password_needs_rehash(user.password_hash):
+            new_hash = await self._password_hasher.hash_password(password)
+            await self._users.update_password_hash(user.id, new_hash)
         result = await self._start_session(user, family_id=uuid.uuid4())
         logger.info(
             "login_succeeded",

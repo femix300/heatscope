@@ -36,6 +36,7 @@ async def get_db_session(request: Request) -> AsyncIterator[AsyncSession]:
 class UnitOfWork(Protocol):
     async def commit(self) -> None: ...
     async def rollback(self) -> None: ...
+    async def release(self) -> None: ...
 
 
 class SqlAlchemyUnitOfWork:
@@ -47,3 +48,11 @@ class SqlAlchemyUnitOfWork:
 
     async def rollback(self) -> None:
         await self._session.rollback()
+
+    async def release(self) -> None:
+        # Ends the read transaction and returns the connection to the pool
+        # before slow work that must not hold it, such as password hashing.
+        # Close also expunges loaded objects, so callers keep the values they
+        # already read instead of lazy-loading them afterwards. The session
+        # stays usable; the next statement starts a fresh transaction.
+        await self._session.close()

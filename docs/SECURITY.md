@@ -20,9 +20,15 @@ promises what v1 implements; anything deferred is named as deferred.
   any form other than its hash.
 - Duplicate email returns 409 with a generic message. Registration responses do not
   confirm whether an email is already registered beyond what the flow requires.
-- Passwords are hashed with Argon2id using current OWASP-recommended parameters,
-  stored with the parameters encoded in the hash so they can be raised later and
-  rehashed transparently on next login.
+- Passwords are hashed with Argon2id. Parameters are pinned in code
+  (time cost 3, memory 65,536 KiB, parallelism 4, 32-byte hash, 16-byte salt),
+  not in deployment config, and stored encoded in the hash so they can be
+  raised later and rehashed transparently on next login. Hashing and
+  verification run in worker threads off the event loop, at most four at a
+  time per worker, without holding a database connection; attempts beyond
+  that bound are shed immediately with 429 and `Retry-After` instead of
+  queueing, so a login flood cannot stall the worker or build an unbounded
+  backlog of memory-hard hashes.
 
 ### Login
 
@@ -30,7 +36,8 @@ promises what v1 implements; anything deferred is named as deferred.
   generic 401 error, and the response time does not meaningfully differ between the
   two cases (a dummy hash verification runs when the user does not exist).
 - On success the response body carries a short-lived JWT access token, and a refresh
-  token is set as a cookie (flags below). The access token is kept in memory in the
+  token is set as a cookie (flags below). Token responses carry
+  `Cache-Control: no-store`. The access token is kept in memory in the
   Angular app only; it is never written to localStorage or sessionStorage.
 - Access token lifetime: 15 minutes. Claims are minimal: subject (user ID), role,
   issued-at, expiry, issuer, audience. No email, no PII, no permissions list that can

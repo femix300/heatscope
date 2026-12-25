@@ -78,6 +78,7 @@ async def test_refresh_cookie_flags_and_rotation(api_client: AsyncClient) -> Non
     response = await api_client.post(
         "/api/v1/auth/login", json={"email": EMAIL, "password": PASSWORD}
     )
+    assert response.headers["cache-control"] == "no-store"
     set_cookie = response.headers["set-cookie"]
     assert "heatscope_refresh=" in set_cookie
     assert "HttpOnly" in set_cookie
@@ -88,6 +89,7 @@ async def test_refresh_cookie_flags_and_rotation(api_client: AsyncClient) -> Non
 
     refreshed = await api_client.post("/api/v1/auth/refresh")
     assert refreshed.status_code == 200, refreshed.text
+    assert refreshed.headers["cache-control"] == "no-store"
     second_refresh = api_client.cookies["heatscope_refresh"]
     assert second_refresh != first_refresh
 
