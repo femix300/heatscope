@@ -23,10 +23,12 @@ from app.core.errors import (
 from app.core.logging import configure_logging, get_logger
 from app.core.middleware import (
     BodySizeLimitMiddleware,
+    RateLimitMiddleware,
     RequestIdMiddleware,
     RequestLoggingMiddleware,
     SecurityHeadersMiddleware,
 )
+from app.core.rate_limit import RateLimiter, RedisRateLimiter
 from app.db.session import create_engine, create_session_factory
 
 logger = get_logger("app.main")
@@ -36,6 +38,7 @@ ReadinessCheck = Callable[[], Awaitable[bool]]
 def create_app(
     settings: Settings | None = None,
     readiness_checks: Mapping[str, ReadinessCheck] | None = None,
+    rate_limiter: RateLimiter | None = None,
 ) -> FastAPI:
     resolved_settings = settings or get_settings()
     configure_logging(resolved_settings)
@@ -50,6 +53,7 @@ def create_app(
     app.state.settings = resolved_settings
     app.state.engine = engine
     app.state.session_factory = create_session_factory(engine)
+    app.state.rate_limiter = rate_limiter or RedisRateLimiter(resolved_settings)
     app.state.readiness_checks = (
         dict(readiness_checks)
         if readiness_checks is not None
@@ -66,6 +70,7 @@ def create_app(
 def _install_middleware(app: FastAPI, settings: Settings) -> None:
     # Starlette runs the last added middleware first; add in reverse documented order.
     app.add_middleware(BodySizeLimitMiddleware, limit_bytes=settings.request_body_limit_bytes)
+    app.add_middleware(RateLimitMiddleware, settings=settings)
     app.add_middleware(RequestLoggingMiddleware, settings=settings)
     app.add_middleware(
         CORSMiddleware,

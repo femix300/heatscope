@@ -1,4 +1,5 @@
 from collections.abc import AsyncIterator
+from typing import Protocol
 
 from fastapi import Request
 from sqlalchemy.ext.asyncio import (
@@ -30,3 +31,19 @@ async def get_db_session(request: Request) -> AsyncIterator[AsyncSession]:
     session_factory: async_sessionmaker[AsyncSession] = request.app.state.session_factory
     async with session_factory() as session:
         yield session
+
+
+class UnitOfWork(Protocol):
+    async def commit(self) -> None: ...
+    async def rollback(self) -> None: ...
+
+
+class SqlAlchemyUnitOfWork:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def commit(self) -> None:
+        await self._session.commit()
+
+    async def rollback(self) -> None:
+        await self._session.rollback()

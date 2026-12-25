@@ -10,7 +10,7 @@ from starlette.responses import JSONResponse, Response
 
 from app.core.config import Settings
 from app.core.envelope import error_envelope
-from app.core.errors import PayloadTooLargeError
+from app.core.errors import PayloadTooLargeError, RateLimitedError
 from app.core.logging import get_logger, request_id_var
 
 logger = get_logger("app.http")
@@ -116,3 +116,56 @@ def _redacted_query(query: str) -> str:
         for name, value in parse_qsl(query, keep_blank_values=True)
     ]
     return urlencode(pairs)
+
+
+class RateLimitMiddleware(BaseHTTPMiddleware):
+    """Auth bucket per IP. General buckets land with the endpoints they protect."""
+
+    def __init__(self, app: object, settings: Settings) -> None:
+        super().__init__(app)  # type: ignore[arg-type]
+        self.settings = settings
+        self._auth_paths = {
+            f"{settings.api_v1_prefix}/auth/login",
+            f"{settings.api_v1_prefix}/auth/register",
+        }
+
+    async def dispatch(
+        self, request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        if (
+            not self.settings.rate_limit_enabled
+            or request.method != "POST"
+            or request.url.path not in self._auth_paths
+        ):
+            return await call_next(request)
+        limiter = request.app.state.rate_limiter
+        decision = await limiter.check(
+            "auth",
+            _client_ip(request, self.settings.trusted_proxy_count),
+            self.settings.rate_limit_auth_per_minute,
+            60,
+        )
+        if not decision.allowed:
+            error = RateLimitedError(retry_after_seconds=decision.retry_after_seconds)
+            return JSONResponse(
+                status_code=error.http_status,
+                content=error_envelope(error, getattr(request.state, "request_id", None)),
+                headers={
+                    "Retry-After": str(decision.retry_after_seconds),
+                    "X-RateLimit-Limit": str(decision.limit),
+                    "X-RateLimit-Remaining": "0",
+                },
+            )
+        response = await call_next(request)
+        response.headers["X-RateLimit-Limit"] = str(decision.limit)
+        response.headers["X-RateLimit-Remaining"] = str(decision.remaining)
+        return response
+
+
+def _client_ip(request: Request, trusted_proxy_count: int) -> str:
+    if trusted_proxy_count > 0:
+        forwarded = request.headers.get("x-forwarded-for", "")
+        parts = [part.strip() for part in forwarded.split(",") if part.strip()]
+        if len(parts) >= trusted_proxy_count:
+            return parts[-trusted_proxy_count]
+    return request.client.host if request.client else "unknown"
