@@ -104,6 +104,49 @@ class AuthService:
         )
         return result
 
+    async def refresh(self, refresh_token: str | None) -> AuthResult:
+        if not refresh_token:
+            raise UnauthorizedError("Refresh token is missing or invalid.")
+        session = await self._sessions.get_by_token_hash(security.hash_refresh_token(refresh_token))
+        if session is None:
+            raise UnauthorizedError("Refresh token is missing or invalid.")
+        now = self._clock()
+        if session.used_at is not None:
+            # A rotated token presented again means it was copied; kill the family.
+            await self._sessions.revoke_family(session.family_id, now)
+            await self._uow.commit()
+            logger.warning(
+                "refresh_token_reuse_detected",
+                extra={
+                    "event": "refresh_token_reuse_detected",
+                    "user_id": str(session.user_id),
+                },
+            )
+            raise UnauthorizedError("Refresh token is missing or invalid.")
+        if session.revoked_at is not None or session.expires_at <= now:
+            raise UnauthorizedError("Refresh token is missing or invalid.")
+        user = await self._users.get_by_id(session.user_id)
+        if user is None or not user.is_active:
+            raise UnauthorizedError("Refresh token is missing or invalid.")
+        await self._sessions.mark_used(session.id, now)
+        # Rotation keeps the family's absolute expiry from the original login.
+        return await self._start_session(
+            user, family_id=session.family_id, expires_at=session.expires_at
+        )
+
+    async def logout(self, refresh_token: str | None) -> None:
+        if not refresh_token:
+            return
+        session = await self._sessions.get_by_token_hash(security.hash_refresh_token(refresh_token))
+        if session is None:
+            return
+        await self._sessions.revoke_family(session.family_id, self._clock())
+        await self._uow.commit()
+        logger.info(
+            "logout",
+            extra={"event": "logout", "user_id": str(session.user_id)},
+        )
+
     async def get_current_user(self, user_id: uuid.UUID) -> User:
         user = await self._users.get_by_id(user_id)
         if user is None or not user.is_active:

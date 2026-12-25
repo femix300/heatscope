@@ -1,6 +1,7 @@
+from datetime import UTC, datetime
 from typing import Any
 
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, Request, Response
 from fastapi.responses import JSONResponse
 
 from app.core.config import Settings
@@ -42,7 +43,7 @@ def _set_refresh_cookie(response: Response, result: AuthResult, settings: Settin
     response.set_cookie(
         key=settings.refresh_cookie_name,
         value=result.refresh_token,
-        max_age=settings.refresh_token_expire_days * 24 * 60 * 60,
+        max_age=max(int((result.refresh_expires_at - datetime.now(UTC)).total_seconds()), 0),
         path=f"{settings.api_v1_prefix}/auth",
         domain=settings.cookie_domain,
         secure=settings.cookie_secure or settings.is_production,
@@ -78,3 +79,26 @@ async def login(
 async def me(current_user: CurrentUser) -> JSONResponse:
     data = _user_response(current_user).model_dump(by_alias=True, mode="json")
     return JSONResponse(content=success_envelope(data))
+
+
+@router.post("/refresh", summary="Rotate the refresh token and issue a new access token")
+async def refresh(request: Request, service: AuthServiceDep, settings: SettingsDep) -> JSONResponse:
+    result = await service.refresh(request.cookies.get(settings.refresh_cookie_name))
+    response = JSONResponse(content=success_envelope(_auth_body(result, settings)))
+    _set_refresh_cookie(response, result, settings)
+    return response
+
+
+@router.post("/logout", status_code=204, summary="Log out and revoke the refresh session")
+async def logout(request: Request, service: AuthServiceDep, settings: SettingsDep) -> Response:
+    await service.logout(request.cookies.get(settings.refresh_cookie_name))
+    response = Response(status_code=204)
+    response.delete_cookie(
+        key=settings.refresh_cookie_name,
+        path=f"{settings.api_v1_prefix}/auth",
+        domain=settings.cookie_domain,
+        secure=settings.cookie_secure or settings.is_production,
+        httponly=True,
+        samesite=settings.cookie_samesite.value,
+    )
+    return response
