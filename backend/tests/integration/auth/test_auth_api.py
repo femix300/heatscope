@@ -333,7 +333,13 @@ async def test_production_refresh_cookie_is_secure(
         assert 7 * 24 * 3600 - 60 < cookie_max_age(set_cookie) <= 7 * 24 * 3600
         assert response.headers["strict-transport-security"].startswith("max-age=")
 
-        refreshed = await client.post("/api/v1/auth/refresh")
+        # httpx will not send a Secure cookie over the http test transport,
+        # so present it explicitly like the concurrency tests do.
+        refresh_token = set_cookie.split(";", 1)[0].split("=", 1)[1]
+        refreshed = await client.post(
+            "/api/v1/auth/refresh",
+            headers={"Cookie": f"heatscope_refresh={refresh_token}"},
+        )
         assert refreshed.status_code == 200, refreshed.text
         refreshed_cookie = refreshed.headers["set-cookie"]
         assert "Secure" in cookie_attributes(refreshed_cookie)
