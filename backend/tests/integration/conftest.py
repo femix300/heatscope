@@ -1,6 +1,7 @@
 from collections.abc import AsyncIterator
 
 import pytest
+from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
@@ -47,14 +48,16 @@ async def clean_database(integration_settings: Settings) -> AsyncIterator[None]:
 
 
 @pytest.fixture
-async def api_client(
-    integration_settings: Settings, clean_database: None
-) -> AsyncIterator[AsyncClient]:
-    app = create_app(
+def api_app(integration_settings: Settings, clean_database: None) -> FastAPI:
+    return create_app(
         settings=integration_settings,
         readiness_checks={},
         rate_limiter=InMemoryRateLimiter(),
     )
-    transport = ASGITransport(app=app)
+
+
+@pytest.fixture
+async def api_client(api_app: FastAPI) -> AsyncIterator[AsyncClient]:
+    transport = ASGITransport(app=api_app)
     async with AsyncClient(transport=transport, base_url="http://testserver") as client:
         yield client

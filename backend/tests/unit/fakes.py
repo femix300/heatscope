@@ -52,18 +52,27 @@ class FakeRefreshSessionRepository:
     async def get_by_token_hash(self, token_hash: str) -> RefreshSession | None:
         return next((s for s in self.sessions.values() if s.token_hash == token_hash), None)
 
-    async def mark_used(self, session_id: uuid.UUID, used_at: datetime) -> None:
-        self.sessions[session_id].used_at = used_at
+    async def lock_family(self, family_id: uuid.UUID) -> None:
+        # Single-threaded fake: consume below is the atomic step, and it never
+        # awaits between checking and marking, so no lock is needed here.
+        return None
+
+    async def consume(self, token_hash: str, used_at: datetime) -> RefreshSession | None:
+        session = await self.get_by_token_hash(token_hash)
+        if (
+            session is None
+            or session.used_at is not None
+            or session.revoked_at is not None
+            or session.expires_at <= used_at
+        ):
+            return None
+        session.used_at = used_at
+        return session
 
     async def revoke_family(self, family_id: uuid.UUID, revoked_at: datetime) -> None:
         for session in self.sessions.values():
             if session.family_id == family_id and session.revoked_at is None:
                 session.revoked_at = revoked_at
-
-    async def revoke(self, session_id: uuid.UUID, revoked_at: datetime) -> None:
-        session = self.sessions[session_id]
-        if session.revoked_at is None:
-            session.revoked_at = revoked_at
 
 
 class FakeAreaRepository:

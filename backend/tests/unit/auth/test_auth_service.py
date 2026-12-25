@@ -1,3 +1,5 @@
+import asyncio
+import logging
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -106,3 +108,50 @@ async def test_refresh_without_token_is_rejected(service: AuthService) -> None:
         await service.refresh(None)
     with pytest.raises(UnauthorizedError):
         await service.refresh("not-a-real-token")
+
+
+async def test_concurrent_refresh_with_one_token_succeeds_once_and_revokes_family(
+    service: AuthService,
+) -> None:
+    await service.register("peter@example.com", PASSWORD, None)
+    first = await service.login("peter@example.com", PASSWORD)
+
+    results = await asyncio.gather(
+        service.refresh(first.refresh_token),
+        service.refresh(first.refresh_token),
+        return_exceptions=True,
+    )
+
+    successes = [result for result in results if not isinstance(result, BaseException)]
+    failures = [result for result in results if isinstance(result, UnauthorizedError)]
+    assert len(successes) == 1
+    assert len(failures) == 1
+    # The losing presentation is reuse, so even the winner's token is revoked.
+    with pytest.raises(UnauthorizedError):
+        await service.refresh(successes[0].refresh_token)
+
+
+async def test_rotated_token_after_logout_is_not_logged_as_reuse(
+    service: AuthService, caplog: pytest.LogCaptureFixture
+) -> None:
+    await service.register("peter@example.com", PASSWORD, None)
+    first = await service.login("peter@example.com", PASSWORD)
+    second = await service.refresh(first.refresh_token)
+    await service.logout(second.refresh_token)
+
+    with caplog.at_level(logging.WARNING, logger="app.auth"), pytest.raises(UnauthorizedError):
+        await service.refresh(first.refresh_token)
+    assert "refresh_token_reuse_detected" not in [record.getMessage() for record in caplog.records]
+
+
+async def test_rotated_token_after_expiry_is_not_logged_as_reuse(
+    service: AuthService, clock: Clock, caplog: pytest.LogCaptureFixture
+) -> None:
+    await service.register("peter@example.com", PASSWORD, None)
+    first = await service.login("peter@example.com", PASSWORD)
+    await service.refresh(first.refresh_token)
+    clock.now += timedelta(days=7, seconds=1)
+
+    with caplog.at_level(logging.WARNING, logger="app.auth"), pytest.raises(UnauthorizedError):
+        await service.refresh(first.refresh_token)
+    assert "refresh_token_reuse_detected" not in [record.getMessage() for record in caplog.records]

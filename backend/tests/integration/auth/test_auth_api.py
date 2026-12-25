@@ -1,6 +1,8 @@
+import asyncio
 from typing import Any, cast
 
-from httpx import AsyncClient
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient, Response
 
 EMAIL = "peter@example.com"
 PASSWORD = "correct-horse-battery"
@@ -100,11 +102,80 @@ async def test_refresh_cookie_flags_and_rotation(api_client: AsyncClient) -> Non
     assert after_reuse.status_code == 401
 
 
+def fresh_client(api_app: FastAPI) -> AsyncClient:
+    # Separate clients so concurrent requests share neither a cookie jar nor
+    # any per-client state; the app still gives each request its own DB session.
+    return AsyncClient(transport=ASGITransport(app=api_app), base_url="http://testserver")
+
+
+async def post_with_refresh_cookie(api_app: FastAPI, path: str, refresh_token: str) -> Response:
+    async with fresh_client(api_app) as client:
+        return await client.post(path, headers={"Cookie": f"heatscope_refresh={refresh_token}"})
+
+
+async def test_concurrent_refresh_with_one_cookie_succeeds_once(
+    api_client: AsyncClient, api_app: FastAPI
+) -> None:
+    await register(api_client)
+    await login(api_client)
+    refresh_token = api_client.cookies["heatscope_refresh"]
+
+    responses = await asyncio.gather(
+        post_with_refresh_cookie(api_app, "/api/v1/auth/refresh", refresh_token),
+        post_with_refresh_cookie(api_app, "/api/v1/auth/refresh", refresh_token),
+    )
+
+    assert sorted(response.status_code for response in responses) == [200, 401]
+    winner = next(response for response in responses if response.status_code == 200)
+    winner_token = winner.cookies["heatscope_refresh"]
+    assert winner_token != refresh_token
+    # The losing presentation is reuse, so the family, winner included, is revoked.
+    after = await post_with_refresh_cookie(api_app, "/api/v1/auth/refresh", winner_token)
+    assert after.status_code == 401
+
+
+async def test_refresh_racing_logout_leaves_no_live_session(
+    api_client: AsyncClient, api_app: FastAPI
+) -> None:
+    await register(api_client)
+    await login(api_client)
+    refresh_token = api_client.cookies["heatscope_refresh"]
+
+    refreshed, logout = await asyncio.gather(
+        post_with_refresh_cookie(api_app, "/api/v1/auth/refresh", refresh_token),
+        post_with_refresh_cookie(api_app, "/api/v1/auth/logout", refresh_token),
+    )
+
+    assert logout.status_code == 204
+    # Either logout wins and refresh is rejected, or refresh wins and logout
+    # then revokes the newly issued token with the rest of the family.
+    assert refreshed.status_code in (200, 401)
+    tokens = [refresh_token]
+    issued = refreshed.cookies.get("heatscope_refresh")
+    if issued:
+        tokens.append(issued)
+    for token in tokens:
+        after = await post_with_refresh_cookie(api_app, "/api/v1/auth/refresh", token)
+        assert after.status_code == 401
+
+
 async def test_logout_invalidates_refresh(api_client: AsyncClient) -> None:
     await register(api_client)
     await login(api_client)
+    pre_logout_token = api_client.cookies["heatscope_refresh"]
     logout = await api_client.post("/api/v1/auth/logout")
     assert logout.status_code == 204
+    clearing_cookie = logout.headers["set-cookie"]
+    assert clearing_cookie.split(";", 1)[0] in (
+        "heatscope_refresh=",
+        'heatscope_refresh=""',
+    )
+    assert "Max-Age=0" in clearing_cookie
+    assert "Path=/api/v1/auth" in clearing_cookie
+    # Re-presenting the captured token proves server-side revocation, not just
+    # that the browser was told to drop the cookie.
+    api_client.cookies.clear()
+    api_client.cookies.set("heatscope_refresh", pre_logout_token, path="/api/v1/auth")
     refreshed = await api_client.post("/api/v1/auth/refresh")
     assert refreshed.status_code == 401
 

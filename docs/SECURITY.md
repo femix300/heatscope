@@ -45,7 +45,12 @@ promises what v1 implements; anything deferred is named as deferred.
   Refresh tokens are opaque random values; only their hashes are stored server-side.
 - Rotation is mandatory: each refresh token is single-use. Presenting an
   already-rotated token is treated as theft: the entire session family for that
-  login is revoked and the event is audit-logged.
+  login is revoked and the event is audit-logged. Consumption is a conditional
+  update, and refresh, logout and reuse-revocation serialise on a
+  transaction-scoped advisory lock keyed by the session family, so concurrent
+  refreshes with one cookie succeed at most once and a refresh racing logout
+  cannot resurrect the session. Re-presenting a rotated token after logout or
+  expiry is rejected without a theft event, since the family is already dead.
 - Refresh token lifetime: 7 days, absolute from login, not sliding indefinitely.
   A new login is required after that.
 - Refresh cookie flags: `HttpOnly`, `Secure` in production, `SameSite=Lax`, path

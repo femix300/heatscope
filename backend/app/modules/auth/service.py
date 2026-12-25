@@ -107,10 +107,39 @@ class AuthService:
     async def refresh(self, refresh_token: str | None) -> AuthResult:
         if not refresh_token:
             raise UnauthorizedError("Refresh token is missing or invalid.")
-        session = await self._sessions.get_by_token_hash(security.hash_refresh_token(refresh_token))
+        token_hash = security.hash_refresh_token(refresh_token)
+        session = await self._sessions.get_by_token_hash(token_hash)
         if session is None:
             raise UnauthorizedError("Refresh token is missing or invalid.")
+        # Family id is immutable, so the unlocked read only locates the lock;
+        # every state decision below happens under it.
+        await self._sessions.lock_family(session.family_id)
         now = self._clock()
+        session = await self._sessions.get_by_token_hash(token_hash)
+        if session is None:
+            raise UnauthorizedError("Refresh token is missing or invalid.")
+        await self._reject_unusable(session, now)
+        user = await self._users.get_by_id(session.user_id)
+        if user is None or not user.is_active:
+            raise UnauthorizedError("Refresh token is missing or invalid.")
+        consumed = await self._sessions.consume(token_hash, now)
+        if consumed is None:
+            # A writer that bypassed the family lock won the consume; classify
+            # from a fresh read rather than assuming theft.
+            session = await self._sessions.get_by_token_hash(token_hash)
+            if session is not None:
+                await self._reject_unusable(session, now)
+            raise UnauthorizedError("Refresh token is missing or invalid.")
+        # Rotation keeps the family's absolute expiry from the original login.
+        return await self._start_session(
+            user, family_id=consumed.family_id, expires_at=consumed.expires_at
+        )
+
+    async def _reject_unusable(self, session: RefreshSession, now: datetime) -> None:
+        # Revoked or expired first: re-presenting a rotated token after logout
+        # or expiry is expected, not theft, and must not audit-log as reuse.
+        if session.revoked_at is not None or session.expires_at <= now:
+            raise UnauthorizedError("Refresh token is missing or invalid.")
         if session.used_at is not None:
             # A rotated token presented again means it was copied; kill the family.
             await self._sessions.revoke_family(session.family_id, now)
@@ -123,16 +152,6 @@ class AuthService:
                 },
             )
             raise UnauthorizedError("Refresh token is missing or invalid.")
-        if session.revoked_at is not None or session.expires_at <= now:
-            raise UnauthorizedError("Refresh token is missing or invalid.")
-        user = await self._users.get_by_id(session.user_id)
-        if user is None or not user.is_active:
-            raise UnauthorizedError("Refresh token is missing or invalid.")
-        await self._sessions.mark_used(session.id, now)
-        # Rotation keeps the family's absolute expiry from the original login.
-        return await self._start_session(
-            user, family_id=session.family_id, expires_at=session.expires_at
-        )
 
     async def logout(self, refresh_token: str | None) -> None:
         if not refresh_token:
@@ -140,6 +159,9 @@ class AuthService:
         session = await self._sessions.get_by_token_hash(security.hash_refresh_token(refresh_token))
         if session is None:
             return
+        # Same lock as refresh, so a racing rotation either commits first and
+        # is revoked here, or waits and then finds the family revoked.
+        await self._sessions.lock_family(session.family_id)
         await self._sessions.revoke_family(session.family_id, self._clock())
         await self._uow.commit()
         logger.info(
