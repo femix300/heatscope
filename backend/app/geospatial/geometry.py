@@ -1,15 +1,59 @@
 import math
 from dataclasses import dataclass
-from typing import Any
+from typing import Annotated, Any, Literal
 
+from pydantic import ConfigDict, Field
 from pyproj import Geod
 from shapely.geometry import Polygon, shape
 from shapely.ops import orient
 from shapely.validation import explain_validity
 
 from app.core.errors import ErrorDetail, InvalidGeometryError
+from app.core.schemas import CamelModel
 
 _GEOD = Geod(ellps="WGS84")
+
+Position = Annotated[
+    list[float],
+    Field(
+        min_length=2,
+        max_length=2,
+        description="[longitude, latitude] in degrees, EPSG:4326.",
+        examples=[[3.385, 6.445]],
+    ),
+]
+
+_POLYGON_EXAMPLE: dict[str, Any] = {
+    "type": "Polygon",
+    "coordinates": [
+        [
+            [3.385, 6.445],
+            [3.395, 6.445],
+            [3.395, 6.455],
+            [3.385, 6.455],
+            [3.385, 6.445],
+        ]
+    ],
+}
+
+
+class PolygonGeometry(CamelModel):
+    """GeoJSON Polygon, longitude first. The only geometry type accepted."""
+
+    model_config = ConfigDict(json_schema_extra={"examples": [_POLYGON_EXAMPLE]})
+
+    type: Annotated[Literal["Polygon"], Field(description="GeoJSON geometry type.")]
+    coordinates: Annotated[
+        list[list[Position]],
+        Field(
+            description=(
+                "List of linear rings; the first is the shell, the rest are holes. "
+                "Each ring has at least four positions and is closed: the first and "
+                "last positions match. Ring orientation is normalised in responses."
+            ),
+            examples=[_POLYGON_EXAMPLE["coordinates"]],
+        ),
+    ]
 
 
 @dataclass(frozen=True)

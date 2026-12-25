@@ -12,7 +12,8 @@ contract live in ARCHITECTURE.md.
   `/readyz`) are unversioned and do not use the response envelope.
 - All request and response bodies are JSON, except file downloads from export
   endpoints. `Content-Type: application/json` is required on requests with a body;
-  anything else is rejected with 400.
+  anything else is rejected with 415 `UNSUPPORTED_MEDIA_TYPE`. Endpoints with
+  no request body (refresh, logout, reads, deletes) do not require the header.
 - JSON field names are camelCase. Python code stays snake_case; Pydantic aliases
   perform the translation in one place. Query parameters are camelCase too
   (`pageSize` is not used; see pagination for the exact names).
@@ -88,6 +89,9 @@ Status code discipline:
 
 - 200 for successful reads and updates. 201 only when a new resource was created,
   with the created resource in `data` and a `Location` header pointing at it.
+  Registration is the exception: it issues no token and there is no user URL a
+  new account can dereference (`/auth/me` needs a token), so it returns the
+  created user in `data` with no `Location` header.
 - 202 only for accepted asynchronous work, with the job representation in `data`.
 - 400 for validation failures and malformed requests.
 - 401 when credentials are missing, expired, or invalid. The client should
@@ -228,6 +232,7 @@ no longer needed is deprecated in this table and removed only in a new API versi
 | `INVALID_CREDENTIALS` | 401 | Login failed. Deliberately does not say whether the email or the password was wrong. |
 | `FORBIDDEN` | 403 | Authenticated caller lacks the required role for an admin or restricted endpoint. Not used for other users' resources; those return `NOT_FOUND`. |
 | `NOT_FOUND` | 404 | Resource does not exist, or exists but belongs to another user. |
+| `METHOD_NOT_ALLOWED` | 405 | The path exists but not for this method. Response carries an `Allow` header listing the permitted methods. |
 | `CONFLICT` | 409 | Unique constraint violation, such as registering with an email that already has an account. |
 | `IDEMPOTENCY_CONFLICT` | 409 | Idempotency key was already used with a different request payload. |
 | `INVALID_STATE` | 409 | Operation not allowed in the resource's current state, such as retrying a running analysis or editing a rule that is being evaluated. |
@@ -278,11 +283,17 @@ Mapping rules:
   Failures use `INVALID_GEOMETRY`, not the generic `VALIDATION_ERROR`, so
   clients can give map-specific feedback.
 - Validation error details use the JSON field name the client sent (camelCase),
-  not the internal Python name.
+  not the internal Python name. The location segment is not part of the name:
+  a bad `page` query parameter is field `page`, not `query.page`, and malformed
+  JSON is field `body`. Issue messages are normalised wording, never raw
+  Pydantic output. Request fields are camelCase only; the snake_case spelling
+  is an unknown field.
+- Every 401 response carries `WWW-Authenticate: Bearer`.
 
 ## Pagination, sorting, and filtering
 
-- List endpoints accept `page` (default 1, minimum 1) and `limit` (default 20,
+- List endpoints accept `page` (default 1, minimum 1, maximum 1,000,000, so the
+  computed offset cannot overflow) and `limit` (default 20,
   minimum 1, maximum 100). Values outside the range are a 400, not silently clamped,
   so client bugs surface immediately.
 - Pagination metadata always reports `page`, `limit`, `total`, and `totalPages`.
@@ -488,6 +499,14 @@ contract, not an afterthought. Every endpoint declares:
   public.
 - Units and coordinate order on every field where they apply: degrees Celsius,
   metres, longitude-first GeoJSON.
+
+Validation failures are documented and returned as 400 `VALIDATION_ERROR`;
+the schema never advertises FastAPI's default 422, which this API does not
+return. Authenticated endpoints declare the Bearer security scheme. Refresh
+and logout are cookie-authenticated instead: the cookie name is configurable
+in settings (default `heatscope_refresh`), so they document the cookie in
+their descriptions rather than declaring a static cookie scheme that could
+name the wrong cookie.
 
 The Angular client's API types are generated from this specification. Hand-written
 duplicates of envelope, error, or resource types in the frontend are a defect.

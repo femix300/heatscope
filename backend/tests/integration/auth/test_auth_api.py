@@ -14,6 +14,8 @@ async def register(client: AsyncClient, email: str = EMAIL) -> dict[str, Any]:
         json={"email": email, "password": PASSWORD, "displayName": "Peter"},
     )
     assert response.status_code == 201, response.text
+    # No Location: registration issues no token and /auth/me needs one.
+    assert "location" not in response.headers
     return cast("dict[str, Any]", response.json()["data"])
 
 

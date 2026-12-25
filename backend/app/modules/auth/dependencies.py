@@ -1,6 +1,7 @@
 from typing import Annotated
 
 from fastapi import Depends, Request
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import security
@@ -13,6 +14,15 @@ from app.modules.auth.repository import (
     SqlAlchemyUserRepository,
 )
 from app.modules.auth.service import AuthService
+
+# auto_error stays off so a missing or malformed header reaches our handler
+# and returns the envelope 401, not FastAPI's bare 403.
+bearer_scheme = HTTPBearer(
+    auto_error=False,
+    scheme_name="BearerAuth",
+    bearerFormat="JWT",
+    description="Access token from login or refresh, sent as Authorization: Bearer <token>.",
+)
 
 
 def get_settings(request: Request) -> Settings:
@@ -36,13 +46,12 @@ def get_auth_service(
 
 async def get_current_user(
     request: Request,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
     service: Annotated[AuthService, Depends(get_auth_service)],
 ) -> User:
-    header = request.headers.get("authorization", "")
-    scheme, _, token = header.partition(" ")
-    if scheme.lower() != "bearer" or not token:
+    if credentials is None or not credentials.credentials:
         raise UnauthorizedError()
-    claims = security.decode_access_token(get_settings(request), token)
+    claims = security.decode_access_token(get_settings(request), credentials.credentials)
     return await service.get_current_user(claims.user_id)
 
 

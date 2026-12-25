@@ -1,9 +1,37 @@
 import uuid
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import ConfigDict, Field, WithJsonSchema, field_validator, model_validator
 
-from app.core.schemas import CamelModel, UtcDatetime
+from app.core.schemas import CamelModel, RequestModel, UtcDatetime
+from app.geospatial.geometry import PolygonGeometry
+
+AreaSort = Literal["createdAt", "-createdAt", "name", "-name"]
+
+# The request geometry stays a raw dict so validate_polygon remains the one
+# place geometry is judged and every geometry failure keeps the
+# INVALID_GEOMETRY code; typing it as a model here would turn extra members,
+# a wrong type, or string coordinates into generic validation errors (or
+# coerce them). The inline schema still gives clients the typed Polygon;
+# a bare $ref cannot be used because Pydantic resolves references while
+# generating definitions and the component is not registered yet.
+GeometryInput = Annotated[
+    dict[str, Any],
+    WithJsonSchema(PolygonGeometry.model_json_schema(by_alias=True)),
+]
+
+_GEOMETRY_EXAMPLE: dict[str, Any] = {
+    "type": "Polygon",
+    "coordinates": [
+        [
+            [3.385, 6.445],
+            [3.395, 6.445],
+            [3.395, 6.455],
+            [3.385, 6.455],
+            [3.385, 6.445],
+        ]
+    ],
+}
 
 
 def _clean_name(value: str) -> str:
@@ -15,9 +43,23 @@ def _clean_name(value: str) -> str:
     return trimmed
 
 
-class AreaCreate(CamelModel):
-    name: Annotated[str, Field(min_length=1, max_length=120)]
-    geometry: dict[str, Any]
+class AreaCreate(RequestModel):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [{"name": "Ikeja study area", "geometry": _GEOMETRY_EXAMPLE}]
+        }
+    )
+
+    name: Annotated[
+        str,
+        Field(
+            min_length=1,
+            max_length=120,
+            description="Trimmed; must not be blank or contain control characters.",
+            examples=["Ikeja study area"],
+        ),
+    ]
+    geometry: GeometryInput
 
     @field_validator("name")
     @classmethod
@@ -25,9 +67,24 @@ class AreaCreate(CamelModel):
         return _clean_name(value)
 
 
-class AreaUpdate(CamelModel):
-    name: Annotated[str, Field(min_length=1, max_length=120)] | None = None
-    geometry: dict[str, Any] | None = None
+class AreaUpdate(RequestModel):
+    model_config = ConfigDict(
+        json_schema_extra={"examples": [{"name": "Ikeja study area, expanded"}]}
+    )
+
+    name: (
+        Annotated[
+            str,
+            Field(
+                min_length=1,
+                max_length=120,
+                description="Trimmed; must not be blank or contain control characters.",
+                examples=["Ikeja study area, expanded"],
+            ),
+        ]
+        | None
+    ) = None
+    geometry: GeometryInput | None = None
 
     @field_validator("name")
     @classmethod
@@ -49,9 +106,15 @@ class AreaUpdate(CamelModel):
 
 
 class AreaResponse(CamelModel):
-    id: uuid.UUID
-    name: str
-    geometry: dict[str, Any]
-    area_km2: float
-    created_at: UtcDatetime
-    updated_at: UtcDatetime
+    id: Annotated[uuid.UUID, Field(examples=["9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d"])]
+    name: Annotated[str, Field(examples=["Ikeja study area"])]
+    geometry: PolygonGeometry
+    area_km2: Annotated[
+        float,
+        Field(
+            description="Geodesic area in square kilometres.",
+            examples=[1.2345],
+        ),
+    ]
+    created_at: Annotated[UtcDatetime, Field(examples=["2026-12-24T18:30:00Z"])]
+    updated_at: Annotated[UtcDatetime, Field(examples=["2026-12-24T18:30:00Z"])]

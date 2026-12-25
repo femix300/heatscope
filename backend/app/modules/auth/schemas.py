@@ -1,15 +1,43 @@
 import uuid
 from typing import Annotated
 
-from pydantic import EmailStr, Field, field_validator
+from pydantic import ConfigDict, EmailStr, Field, field_validator
 
-from app.core.schemas import CamelModel, UtcDatetime
+from app.core.schemas import CamelModel, RequestModel, UtcDatetime
 
 
-class RegisterRequest(CamelModel):
-    email: EmailStr
-    password: Annotated[str, Field(min_length=12, max_length=128)]
-    display_name: Annotated[str, Field(min_length=1, max_length=120)] | None = None
+class RegisterRequest(RequestModel):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [
+                {
+                    "email": "ada@example.com",
+                    "password": "correct horse battery staple",
+                    "displayName": "Ada Lovelace",
+                }
+            ]
+        }
+    )
+
+    email: Annotated[
+        EmailStr,
+        Field(description="Normalised to lowercase for storage and lookup."),
+    ]
+    password: Annotated[
+        str,
+        Field(
+            min_length=12,
+            max_length=128,
+            description="At least 12 characters and not a common password.",
+        ),
+    ]
+    display_name: (
+        Annotated[
+            str,
+            Field(min_length=1, max_length=120, description="Trimmed; must not be blank."),
+        ]
+        | None
+    ) = None
 
     @field_validator("email", mode="before")
     @classmethod
@@ -27,8 +55,17 @@ class RegisterRequest(CamelModel):
         return trimmed
 
 
-class LoginRequest(CamelModel):
-    email: EmailStr
+class LoginRequest(RequestModel):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [{"email": "ada@example.com", "password": "correct horse battery staple"}]
+        }
+    )
+
+    email: Annotated[
+        EmailStr,
+        Field(description="Normalised to lowercase before lookup."),
+    ]
     password: Annotated[str, Field(min_length=1, max_length=128)]
 
     @field_validator("email", mode="before")
@@ -38,16 +75,28 @@ class LoginRequest(CamelModel):
 
 
 class UserResponse(CamelModel):
-    id: uuid.UUID
-    email: str
-    display_name: str | None
-    role: str
-    created_at: UtcDatetime
-    updated_at: UtcDatetime
+    id: Annotated[uuid.UUID, Field(examples=["9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d"])]
+    email: Annotated[str, Field(examples=["ada@example.com"])]
+    display_name: Annotated[str | None, Field(examples=["Ada Lovelace"])]
+    role: Annotated[
+        str,
+        Field(description="user or admin; tolerate unknown future values.", examples=["user"]),
+    ]
+    created_at: Annotated[UtcDatetime, Field(examples=["2026-12-24T18:30:00Z"])]
+    updated_at: Annotated[UtcDatetime, Field(examples=["2026-12-24T18:30:00Z"])]
 
 
 class AuthResponse(CamelModel):
-    access_token: str
-    token_type: str = "bearer"
-    expires_in_seconds: int
+    access_token: Annotated[
+        str,
+        Field(
+            description="JWT sent as Authorization: Bearer <token>. Held in memory only.",
+            examples=["eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.example"],
+        ),
+    ]
+    token_type: Annotated[str, Field(examples=["bearer"])] = "bearer"
+    expires_in_seconds: Annotated[
+        int,
+        Field(description="Access token lifetime in seconds.", examples=[900]),
+    ]
     user: UserResponse

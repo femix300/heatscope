@@ -1,4 +1,5 @@
 import asyncio
+import re
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
 from typing import Any
@@ -7,6 +8,7 @@ import redis.asyncio as redis_asyncio
 from fastapi import APIRouter, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
@@ -19,6 +21,7 @@ from app.core.errors import (
     ConflictError,
     ErrorDetail,
     InternalAppError,
+    MethodNotAllowedError,
     NotFoundError,
     ValidationAppError,
 )
@@ -55,7 +58,21 @@ def create_app(
         yield
         await engine.dispose()
 
-    app = FastAPI(title=resolved_settings.app_name, lifespan=lifespan)
+    app = FastAPI(
+        title=resolved_settings.app_name,
+        version="1.0.0",
+        description=(
+            "Urban heat intelligence API. Business endpoints return one "
+            "envelope: success with data and meta, or success false with a "
+            "catalogue error code and meta. Validation failures are 400 "
+            "VALIDATION_ERROR with field details, never 422."
+        ),
+        openapi_tags=[
+            {"name": "auth", "description": "Accounts, login, and refresh sessions."},
+            {"name": "areas", "description": "User-owned study areas."},
+        ],
+        lifespan=lifespan,
+    )
     app.state.settings = resolved_settings
     app.state.engine = engine
     app.state.session_factory = create_session_factory(engine)
@@ -76,7 +93,35 @@ def create_app(
     api_router.include_router(auth_router)
     api_router.include_router(areas_router)
     app.include_router(api_router, prefix=resolved_settings.api_v1_prefix)
+    _install_openapi(app, resolved_settings)
     return app
+
+
+def _install_openapi(app: FastAPI, settings: Settings) -> None:
+    def custom_openapi() -> dict[str, Any]:
+        if app.openapi_schema is not None:
+            return app.openapi_schema
+        schema = get_openapi(
+            title=settings.app_name,
+            version=app.version,
+            description=app.description,
+            routes=app.routes,
+            tags=app.openapi_tags,
+        )
+        # FastAPI advertises a 422 for every validated endpoint, but the
+        # central handler turns validation failures into 400
+        # VALIDATION_ERROR, so 422 is a status this API never returns.
+        for path_item in schema.get("paths", {}).values():
+            for operation in path_item.values():
+                if isinstance(operation, dict):
+                    operation.get("responses", {}).pop("422", None)
+        components = schema.get("components", {}).get("schemas", {})
+        components.pop("HTTPValidationError", None)
+        components.pop("ValidationError", None)
+        app.openapi_schema = schema
+        return schema
+
+    app.openapi = custom_openapi  # type: ignore[method-assign]
 
 
 def _install_middleware(app: FastAPI, settings: Settings) -> None:
@@ -114,6 +159,8 @@ async def _handle_app_error(request: Request, exception: Exception) -> JSONRespo
     retry_after = getattr(error, "retry_after_seconds", None)
     if isinstance(retry_after, int):
         headers["Retry-After"] = str(retry_after)
+    if error.http_status == 401:
+        headers["WWW-Authenticate"] = "Bearer"
     return JSONResponse(
         status_code=error.http_status,
         content=error_envelope(error, _request_id(request)),
@@ -139,12 +186,81 @@ async def _handle_integrity_error(request: Request, exception: Exception) -> JSO
     )
 
 
+_LOCATION_SEGMENTS = frozenset({"body", "query", "path", "header", "cookie"})
+
+
+def _validation_field(issue: Mapping[str, Any]) -> str:
+    # Clients see the field they sent, not where FastAPI found it: page, not
+    # query.page. Malformed JSON reports a byte offset as its location, so
+    # it is named for the body as a whole.
+    if issue.get("type") == "json_invalid":
+        return "body"
+    location = [str(part) for part in issue.get("loc", ())]
+    if location and location[0] in _LOCATION_SEGMENTS:
+        remainder = location[1:]
+        return ".".join(remainder) if remainder else location[0]
+    return ".".join(location) or "body"
+
+
+def _validation_issue(issue: Mapping[str, Any]) -> str:
+    # Normalised wording: raw Pydantic messages are an implementation detail
+    # and leak library phrasing into the contract. Custom validator messages
+    # are ours, so those pass through without the library prefix.
+    issue_type = str(issue.get("type", ""))
+    context: Mapping[str, Any] = issue.get("ctx") or {}
+    message = str(issue.get("msg", ""))
+    match issue_type:
+        case "missing":
+            return "This field is required."
+        case "extra_forbidden":
+            return "Unknown field."
+        case "json_invalid":
+            return "Request body must be valid JSON."
+        case "string_type":
+            return "Must be a string."
+        case "string_too_short" | "too_short":
+            return f"Must be at least {context.get('min_length')} characters."
+        case "string_too_long" | "too_long":
+            return f"Must be at most {context.get('max_length')} characters."
+        case "int_parsing" | "int_type":
+            return "Must be an integer."
+        case "float_parsing" | "float_type":
+            return "Must be a number."
+        case "bool_parsing" | "bool_type":
+            return "Must be a boolean."
+        case "uuid_parsing":
+            return "Must be a valid UUID."
+        case "dict_type" | "model_attributes_type" | "model_type":
+            return "Must be an object."
+        case "list_type":
+            return "Must be a list."
+        case "literal_error":
+            return f"Value must be {context.get('expected')}."
+        case "greater_than_equal":
+            return f"Must be at least {context.get('ge')}."
+        case "less_than_equal":
+            return f"Must be at most {context.get('le')}."
+        case "greater_than":
+            return f"Must be greater than {context.get('gt')}."
+        case "less_than":
+            return f"Must be less than {context.get('lt')}."
+        case "enum":
+            return "Must be one of the allowed values."
+        case "value_error":
+            if message.startswith("value is not a valid email address"):
+                return "Must be a valid email address."
+            return message.removeprefix("Value error, ")
+        case _:
+            return "Invalid value."
+
+
 async def _handle_validation_error(request: Request, exception: Exception) -> JSONResponse:
     details: list[ErrorDetail] = []
     if isinstance(exception, RequestValidationError):
-        for issue in exception.errors():
-            location = [str(part) for part in issue["loc"] if part != "body"]
-            details.append(ErrorDetail(field=".".join(location) or "body", issue=str(issue["msg"])))
+        details = [
+            ErrorDetail(field=_validation_field(issue), issue=_validation_issue(issue))
+            for issue in exception.errors()
+        ]
     error = ValidationAppError(details=details)
     return JSONResponse(
         status_code=error.http_status,
@@ -153,11 +269,32 @@ async def _handle_validation_error(request: Request, exception: Exception) -> JS
 
 
 async def _handle_http_exception(request: Request, exception: Exception) -> JSONResponse:
-    if isinstance(exception, StarletteHTTPException) and exception.status_code == 404:
-        error: AppError = NotFoundError()
+    if isinstance(exception, StarletteHTTPException) and exception.status_code in (404, 405):
+        error: AppError = (
+            NotFoundError() if exception.status_code == 404 else MethodNotAllowedError()
+        )
+        headers = dict(exception.headers or {})
+        if exception.status_code == 405:
+            # Starlette's Allow names only the first partially matching
+            # route, which understates a path served by several routes, so
+            # rebuild it from the documented paths for this URL.
+            allowed: set[str] = set()
+            try:
+                paths = request.app.openapi().get("paths", {})
+            except Exception:
+                paths = {}
+            for template, path_item in paths.items():
+                pattern = re.sub(r"\\\{[^}]+\\\}", "[^/]+", re.escape(template))
+                if re.fullmatch(pattern, request.url.path):
+                    allowed.update(method.upper() for method in path_item)
+            if "GET" in allowed:
+                allowed.add("HEAD")
+            if allowed:
+                headers["Allow"] = ", ".join(sorted(allowed))
         return JSONResponse(
             status_code=error.http_status,
             content=error_envelope(error, _request_id(request)),
+            headers=headers,
         )
     status_code = exception.status_code if isinstance(exception, StarletteHTTPException) else 500
     internal = InternalAppError()
