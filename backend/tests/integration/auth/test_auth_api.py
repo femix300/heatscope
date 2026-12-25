@@ -1,8 +1,18 @@
 import asyncio
+import re
+import uuid
+from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient, Response
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import create_async_engine
+
+from app.core.config import AppEnv, Settings
+from app.core.rate_limit import InMemoryRateLimiter
+from app.core.security import create_access_token
+from app.main import create_app
 
 EMAIL = "peter@example.com"
 PASSWORD = "correct-horse-battery"
@@ -23,6 +33,17 @@ async def login(client: AsyncClient, email: str = EMAIL) -> dict[str, Any]:
     response = await client.post("/api/v1/auth/login", json={"email": email, "password": PASSWORD})
     assert response.status_code == 200, response.text
     return cast("dict[str, Any]", response.json()["data"])
+
+
+def cookie_attributes(set_cookie: str) -> list[str]:
+    # Attributes only: the token value itself could contain any substring.
+    return [part.strip() for part in set_cookie.split(";")[1:]]
+
+
+def cookie_max_age(set_cookie: str) -> int:
+    match = re.search(r"(?:^|;\s*)Max-Age=(\d+)", set_cookie)
+    assert match is not None, set_cookie
+    return int(match.group(1))
 
 
 async def test_register_login_and_me(api_client: AsyncClient) -> None:
@@ -86,12 +107,21 @@ async def test_refresh_cookie_flags_and_rotation(api_client: AsyncClient) -> Non
     assert "HttpOnly" in set_cookie
     assert "Path=/api/v1/auth" in set_cookie
     assert "SameSite=lax" in set_cookie
+    # Test settings are not production and cookie_secure is pinned off, so
+    # Secure must be absent here; the production variant asserts it below.
+    assert "Secure" not in cookie_attributes(set_cookie)
+    # Max-Age tracks the family's absolute 7-day expiry from login.
+    assert 7 * 24 * 3600 - 60 < cookie_max_age(set_cookie) <= 7 * 24 * 3600
     first_refresh = api_client.cookies["heatscope_refresh"]
     assert first_refresh not in response.text
 
     refreshed = await api_client.post("/api/v1/auth/refresh")
     assert refreshed.status_code == 200, refreshed.text
     assert refreshed.headers["cache-control"] == "no-store"
+    refreshed_cookie = refreshed.headers["set-cookie"]
+    assert "Secure" not in cookie_attributes(refreshed_cookie)
+    # Rotation keeps the original family expiry, so Max-Age only shrinks.
+    assert 0 < cookie_max_age(refreshed_cookie) <= cookie_max_age(set_cookie)
     second_refresh = api_client.cookies["heatscope_refresh"]
     assert second_refresh != first_refresh
 
@@ -197,11 +227,16 @@ async def test_me_requires_valid_token(api_client: AsyncClient) -> None:
 async def test_auth_rate_limit_returns_429(api_client: AsyncClient) -> None:
     await register(api_client)
     statuses = []
-    for _ in range(12):
+    for attempt in range(12):
         response = await api_client.post(
             "/api/v1/auth/login",
             json={"email": EMAIL, "password": "wrong-password-123"},
         )
+        if attempt == 0:
+            # Allowed responses carry the most specific bucket: the
+            # per-account limit of 5, not the per-IP limit of 10.
+            assert response.headers["x-ratelimit-limit"] == "5"
+            assert response.headers["x-ratelimit-remaining"] == "4"
         statuses.append(response.status_code)
     assert 429 in statuses
     limited = await api_client.post(
@@ -210,11 +245,20 @@ async def test_auth_rate_limit_returns_429(api_client: AsyncClient) -> None:
     assert limited.status_code == 429
     assert limited.json()["error"]["code"] == "RATE_LIMITED"
     assert limited.headers["retry-after"]
+    assert limited.headers["x-ratelimit-limit"] in ("5", "10")
+    assert limited.headers["x-ratelimit-remaining"] == "0"
 
 
 async def test_register_rate_limit_does_not_lock_out_login(api_client: AsyncClient) -> None:
     # Register is 10 per hour per IP in its own bucket, separate from login.
-    for index in range(10):
+    first = await api_client.post(
+        "/api/v1/auth/register",
+        json={"email": "user0@example.com", "password": PASSWORD, "displayName": "Peter"},
+    )
+    assert first.status_code == 201, first.text
+    assert first.headers["x-ratelimit-limit"] == "10"
+    assert first.headers["x-ratelimit-remaining"] == "9"
+    for index in range(1, 10):
         await register(api_client, email=f"user{index}@example.com")
     limited = await api_client.post(
         "/api/v1/auth/register",
@@ -223,6 +267,7 @@ async def test_register_rate_limit_does_not_lock_out_login(api_client: AsyncClie
     assert limited.status_code == 429
     assert limited.json()["error"]["code"] == "RATE_LIMITED"
     assert limited.headers["x-ratelimit-limit"] == "10"
+    assert limited.headers["x-ratelimit-remaining"] == "0"
     assert limited.headers["retry-after"]
 
     data = await login(api_client, email="user0@example.com")
@@ -262,3 +307,87 @@ async def test_cross_origin_login_is_rejected(api_client: AsyncClient) -> None:
         headers={"Origin": "http://localhost:4200"},
     )
     assert allowed.status_code == 200, allowed.text
+
+
+async def test_production_refresh_cookie_is_secure(
+    api_client: AsyncClient, integration_settings: Settings
+) -> None:
+    await register(api_client)
+    production_settings = integration_settings.model_copy(
+        update={"app_env": AppEnv.PRODUCTION, "cookie_secure": True}
+    )
+    production_app = create_app(
+        settings=production_settings,
+        readiness_checks={},
+        rate_limiter=InMemoryRateLimiter(),
+    )
+    async with fresh_client(production_app) as client:
+        response = await client.post(
+            "/api/v1/auth/login", json={"email": EMAIL, "password": PASSWORD}
+        )
+        assert response.status_code == 200, response.text
+        set_cookie = response.headers["set-cookie"]
+        assert "Secure" in cookie_attributes(set_cookie)
+        assert "HttpOnly" in set_cookie
+        assert "SameSite=lax" in set_cookie
+        assert 7 * 24 * 3600 - 60 < cookie_max_age(set_cookie) <= 7 * 24 * 3600
+        assert response.headers["strict-transport-security"].startswith("max-age=")
+
+        refreshed = await client.post("/api/v1/auth/refresh")
+        assert refreshed.status_code == 200, refreshed.text
+        refreshed_cookie = refreshed.headers["set-cookie"]
+        assert "Secure" in cookie_attributes(refreshed_cookie)
+        assert 0 < cookie_max_age(refreshed_cookie) <= cookie_max_age(set_cookie)
+
+
+async def test_expired_access_token_is_rejected_over_http(
+    api_client: AsyncClient, integration_settings: Settings
+) -> None:
+    user = await register(api_client)
+    expired = create_access_token(
+        integration_settings,
+        uuid.UUID(user["id"]),
+        "user",
+        now=datetime.now(UTC) - timedelta(minutes=16),
+    )
+    response = await api_client.get(
+        "/api/v1/auth/me", headers={"Authorization": f"Bearer {expired}"}
+    )
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "UNAUTHORIZED"
+    assert response.headers["www-authenticate"] == "Bearer"
+
+
+async def test_inactive_user_cannot_log_in_or_use_existing_tokens(
+    api_client: AsyncClient, integration_settings: Settings
+) -> None:
+    user = await register(api_client)
+    data = await login(api_client)
+    headers = {"Authorization": f"Bearer {data['accessToken']}"}
+    assert (await api_client.get("/api/v1/auth/me", headers=headers)).status_code == 200
+
+    engine = create_async_engine(integration_settings.database_url)
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(
+                text("UPDATE users SET is_active = false WHERE id = CAST(:id AS uuid)"),
+                {"id": user["id"]},
+            )
+    finally:
+        await engine.dispose()
+
+    me = await api_client.get("/api/v1/auth/me", headers=headers)
+    assert me.status_code == 401
+    assert me.json()["error"]["code"] == "UNAUTHORIZED"
+
+    # The refresh cookie from before deactivation no longer rotates.
+    refreshed = await api_client.post("/api/v1/auth/refresh")
+    assert refreshed.status_code == 401
+
+    # Login stays generic: deactivation is not distinguishable from a wrong
+    # password.
+    relogin = await api_client.post(
+        "/api/v1/auth/login", json={"email": EMAIL, "password": PASSWORD}
+    )
+    assert relogin.status_code == 401
+    assert relogin.json()["error"]["code"] == "INVALID_CREDENTIALS"

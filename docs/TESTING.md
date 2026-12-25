@@ -99,8 +99,15 @@ Rules for fakes:
   geometry types, constraints, and query behaviour differ, and those differences are
   exactly what integration tests exist to catch.
 - The test database is separate, named for testing, and reached through a dedicated
-  test database URL. A guard in the test setup refuses to run if the URL does not
-  identify a test database. Tests must never point at development or production data.
+  test database URL. A guard in the test setup parses the URL and refuses to
+  run unless the database name ends in `_test` (a name like `latest` is
+  rejected), checked again immediately before tables are truncated. Tests
+  must never point at development or production data.
+- The suite is hermetic against the shell environment: the root conftest
+  removes exported settings variables and ignores any developer `.env`
+  before the app is imported, and the settings fixture pins every field
+  explicitly. The one exported value honoured is `TEST_DATABASE_URL`, for
+  the integration database location, subject to the guard above.
 - Schema comes from Alembic migrations applied to the test database, the same path
   production uses. If migrations and models disagree, integration tests fail, which
   is the point.

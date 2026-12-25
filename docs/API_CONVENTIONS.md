@@ -200,7 +200,9 @@ Envelope rules:
 
 - `meta.requestId` matches the `X-Request-Id` response header and the request ID in
   the server logs. A user reporting an error can quote it and the exact request can
-  be found.
+  be found. One exception, deferred: an unhandled-exception 500 carries the
+  request ID in the envelope but not yet in the `X-Request-Id` header, and
+  lacks the security, CORS, and rate-limit headers other responses carry.
 - `meta.timestamp` is when the response was produced, in UTC.
 - `meta.pagination` appears on list responses only.
 - `error.code` is a stable machine-readable value from the catalogue below. Clients
@@ -236,7 +238,7 @@ no longer needed is deprecated in this table and removed only in a new API versi
 | `CONFLICT` | 409 | Unique constraint violation, such as registering with an email that already has an account. |
 | `IDEMPOTENCY_CONFLICT` | 409 | Idempotency key was already used with a different request payload. |
 | `INVALID_STATE` | 409 | Operation not allowed in the resource's current state, such as retrying a running analysis or editing a rule that is being evaluated. |
-| `LIMIT_EXCEEDED` | 409 | A per-user quota is reached, such as maximum saved areas or active monitoring rules. The message names the limit. |
+| `LIMIT_EXCEEDED` | 409 | A per-user quota is reached, such as maximum saved areas or active monitoring rules. The message names the limit. Reserved: no per-user quota is enforced yet (saved areas included), so nothing returns this today. |
 | `PAYLOAD_TOO_LARGE` | 413 | Body exceeds the configured size limit. |
 | `UNSUPPORTED_MEDIA_TYPE` | 415 | Content type is not `application/json` on an endpoint that requires it. |
 | `RATE_LIMITED` | 429 | Rate limit bucket exhausted. Response carries `Retry-After`. |
@@ -377,11 +379,15 @@ configurable in settings:
 | Analysis submission | 20 requests per hour per user | `POST /api/v1/analyses` (deferred until the endpoint exists) |
 | General authenticated | 300 requests per minute per user | All other `/api/v1` endpoints with a valid access token |
 | General unauthenticated | 60 requests per minute per IP | All other `/api/v1` endpoints without one; refresh and logout also count here |
+| API key traffic | 120 requests per minute per key | Deferred until API keys exist |
 
 - Exceeding a limit returns 429 with code `RATE_LIMITED` and a `Retry-After`
   header. Responses include `X-RateLimit-Limit` and `X-RateLimit-Remaining` on
   limited endpoints, for the most specific bucket that applied, so clients can
   back off before being rejected. All three headers are exposed through CORS.
+- Windows are fixed, not sliding: a burst straddling a window boundary can
+  briefly reach twice the limit. Accepted for v1; a sliding window is
+  deferred.
 - Rate limiting is abuse protection, not a pricing mechanism. Limits are set high
   enough that normal dashboard use never reaches them; hitting one indicates a
   client bug or abuse, and the logs should make which one obvious.

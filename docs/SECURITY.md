@@ -92,6 +92,9 @@ promises what v1 implements; anything deferred is named as deferred.
   cookie. Access tokens are short-lived and expire naturally; there is no access
   token denylist in v1, which is why the lifetime is 15 minutes.
 - Password change revokes all refresh sessions for the user.
+- Deferred: expired and revoked session rows are not yet cleaned up, and there
+  is no cap on concurrent session families per user. Rows accumulate until a
+  cleanup job and a cap land; expiry and revocation still reject them.
 - Tokens are never logged and never placed in URLs, including in error messages and
   redirects.
 
@@ -132,6 +135,10 @@ review failure.
 | Alerts | Read own, mark read | 404 | Read for support |
 | API keys | Create, list, revoke own | 404 | Revoke if abused, audit-logged |
 | User account | Read and update own profile | 403 | Manage roles, audit-logged |
+
+The Admin column is deferred: no admin endpoints or role gates exist yet, so
+admins currently get no read access to other users' resources through the API.
+It lands with the first admin endpoint, audit-logged as the matrix states.
 
 Child creation checks the parent: a monitoring rule can only reference an area the
 caller owns, an analysis only the caller's area. Background workers re-check
@@ -239,6 +246,10 @@ stuffing) or closed (every login locked out); during an outage the effective
 limit is the configured limit times the worker count, and counts reset to the
 Redis values when it recovers.
 
+The windows are fixed, not sliding, so a burst straddling a window boundary
+can briefly reach twice the limit. That boundary burst is accepted for v1;
+a sliding window is deferred until observed traffic justifies it.
+
 Rate limiting is a cost and abuse control, not a substitute for authorization.
 Limits live in config. Hitting a limit is logged with the bucket, identity
 (hashed where the identity is an email or token), and endpoint, without
@@ -258,7 +269,11 @@ request bodies or secrets.
   at all. A request with neither header is allowed: browsers always send
   `Origin` on POST, so its absence means a non-browser client, which cannot
   be tricked into a forged request.
-- Security headers are set by middleware on every response:
+- Security headers are set by middleware on every response except an
+  unhandled-exception 500, which is produced outside the middleware stack
+  and currently carries no security, CORS, rate-limit, or request-id
+  headers (the envelope still carries the request ID). Closing that gap is
+  deferred; the headers below apply to every other response:
   `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
   `Referrer-Policy: no-referrer`, and `Strict-Transport-Security` in production
   behind HTTPS. A content security policy is set for the frontend host.
@@ -373,3 +388,10 @@ Named here so absence is a decision, not an oversight: multi-factor authenticati
 external identity providers, fine-grained RBAC beyond user/admin, access-token
 denylist, field-level encryption, and formal penetration testing. Each is revisited
 if the project gains real users beyond a portfolio audience.
+
+Also deferred, from the Phase 2 audit: admin read access (see the ownership
+matrix), a per-user saved-area quota, refresh-session cleanup and per-user
+session caps, sliding-window rate limiting (fixed windows allow a boundary
+burst), security/CORS/request-id headers on unhandled-exception 500
+responses, and the analysis-submission and API-key rate-limit buckets, which
+wait for those endpoints to exist.

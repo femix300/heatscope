@@ -4,7 +4,7 @@ from collections import Counter
 from enum import StrEnum
 from functools import lru_cache
 from typing import Annotated, Literal, Self
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
@@ -268,9 +268,16 @@ class Settings(BaseSettings):
     def _validate_test_database(self) -> None:
         if not self.test_database_url:
             raise ValueError("TEST_DATABASE_URL is required when APP_ENV=test")
-        test_database_name = urlparse(self.test_database_url).path.lstrip("/")
-        if "test" not in test_database_name:
-            raise ValueError("TEST_DATABASE_URL must name a test database")
+        test_database_name = unquote(urlparse(self.test_database_url).path).lstrip("/")
+        # Suffix, not substring: "latest" contains "test" and is not a test
+        # database. The integration fixtures apply the same rule before
+        # truncating.
+        if (
+            "/" in test_database_name
+            or not test_database_name.endswith("_test")
+            or test_database_name == "_test"
+        ):
+            raise ValueError("TEST_DATABASE_URL must name a database ending in _test")
         if self.test_database_url == self.database_url:
             raise ValueError("TEST_DATABASE_URL must differ from DATABASE_URL")
 

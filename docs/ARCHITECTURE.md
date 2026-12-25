@@ -205,6 +205,12 @@ Services receive their dependencies through the constructor: repository protocol
 integration protocols, a clock where time matters, and plain configuration values.
 This is what makes hand-written fakes in unit tests possible.
 
+Deferred cleanup, recorded so the gap is explicit: the auth service still
+returns the ORM `User` model (there is no `UserResult` DTO yet, unlike
+`AreaResult`), services construct ORM models for persistence, database error
+translation sits in the service rather than below it, and `core/pagination.py`
+still imports FastAPI query types instead of being framework-free.
+
 ### Repository layer
 
 Belongs here:
@@ -378,8 +384,9 @@ A request to create an area, end to end:
 5. The handler calls the areas service with the validated input and the current
    user's ID. The handler contains no further logic.
 6. The service validates the geometry through the geospatial layer (valid polygon,
-   vertex and area limits), checks the user's area count limit, and asks the
-   repository to persist the area. Any rule failure raises a typed `AppError`.
+   vertex and area limits) and asks the repository to persist the area. Any
+   rule failure raises a typed `AppError`. A per-user saved-area quota is
+   deferred: no area count limit is checked today.
 7. The repository inserts the row with the geometry stored as PostGIS
    `geometry(Polygon, 4326)` and returns the stored record.
 8. The service returns the result. The router shapes it through the response schema
@@ -656,7 +663,9 @@ or deletes them.
   Relying on database defaults is not allowed because the intent must be readable
   in the migration.
 - Indexes: GiST on every geometry column, btree on foreign keys and on
-  `(owner_id, created_at)` for user-owned lists, unique index for alert
+  `(owner_id, created_at)` for user-owned lists (deferred for areas, which
+  currently index `owner_id` only; the composite lands with the per-user
+  area quota), unique index for alert
   deduplication, unique index on `(owner_id, idempotency_key)` for analyses where
   the key is present. A new query pattern on a growing table ships with its index
   in the same PR.
@@ -680,8 +689,9 @@ or deletes them.
   scattered through the code. The composition root reads settings and wires
   accordingly.
 - Tests run against a separate test database with migrations applied. Test
-  configuration must never be able to point at production data; the test settings
-  refuse a database URL that does not contain a test marker.
+  configuration must never be able to point at production data; the test
+  settings and the integration fixtures refuse a database whose name does
+  not end in `_test`.
 
 ## Architecture checklist for a PR
 
