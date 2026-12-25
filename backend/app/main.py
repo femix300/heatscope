@@ -30,6 +30,7 @@ from app.core.middleware import (
 )
 from app.core.rate_limit import RateLimiter, RedisRateLimiter
 from app.db.session import create_engine, create_session_factory
+from app.modules.auth.router import router as auth_router
 
 logger = get_logger("app.main")
 ReadinessCheck = Callable[[], Awaitable[bool]]
@@ -63,7 +64,9 @@ def create_app(
     _install_middleware(app, resolved_settings)
     _install_exception_handlers(app)
     _install_operational_routes(app)
-    app.include_router(APIRouter(), prefix=resolved_settings.api_v1_prefix)
+    api_router = APIRouter()
+    api_router.include_router(auth_router)
+    app.include_router(api_router, prefix=resolved_settings.api_v1_prefix)
     return app
 
 
