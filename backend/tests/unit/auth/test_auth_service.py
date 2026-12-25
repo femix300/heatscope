@@ -197,3 +197,61 @@ async def test_register_and_login_release_the_transaction_before_hashing(
     # Each hash or verify ran after its read transaction was released, so no
     # pooled connection is held across Argon2.
     assert hasher.releases_when_hashing == [1, 2]
+
+
+async def test_register_rejects_password_containing_email_or_name(
+    service: AuthService,
+) -> None:
+    with pytest.raises(Exception, match="validation"):
+        await service.register("peter@example.com", "peter-horse-battery-9", None)
+    with pytest.raises(Exception, match="validation"):
+        await service.register("ada@example.com", "lovelace-horse-99", "Ada Lovelace")
+
+
+async def test_login_accepts_nfkc_equivalent_password(service: AuthService) -> None:
+    await service.register(
+        "peter@example.com", "\uff43\uff4f\uff52\uff52\uff45\uff43\uff54-horse-battery", None
+    )
+    result = await service.login("peter@example.com", PASSWORD)
+    assert result.access_token
+
+
+async def test_login_failures_are_logged_with_ip_and_hashed_email(
+    settings: Settings, clock: Clock, caplog: pytest.LogCaptureFixture
+) -> None:
+    import hashlib
+
+    users = FakeUserRepository()
+    service = AuthService(
+        users=users,
+        sessions=FakeRefreshSessionRepository(),
+        unit_of_work=FakeUnitOfWork(),
+        settings=settings,
+        clock=clock,
+    )
+    user = await service.register("peter@example.com", PASSWORD, None)
+
+    with caplog.at_level(logging.WARNING, logger="app.auth"):
+        with pytest.raises(InvalidCredentialsError):
+            await service.login("nobody@example.com", "wrong-password-123", client_ip="1.2.3.4")
+        with pytest.raises(InvalidCredentialsError):
+            await service.login("peter@example.com", "wrong-password-123", client_ip="1.2.3.4")
+        users.users[user.id].is_active = False
+        with pytest.raises(InvalidCredentialsError):
+            await service.login("peter@example.com", PASSWORD, client_ip="5.6.7.8")
+
+    records = [r for r in caplog.records if vars(r).get("event") == "login_failed"]
+    assert [vars(r)["reason"] for r in records] == [
+        "unknown_email",
+        "wrong_password",
+        "inactive_account",
+    ]
+    assert vars(records[0])["client_ip"] == "1.2.3.4"
+    assert vars(records[0])["email_hash"] == hashlib.sha256(b"nobody@example.com").hexdigest()
+    assert vars(records[1])["user_id"] == str(user.id)
+    assert "user_id" not in vars(records[0])
+    # Neither the raw email nor any attempted password reaches the log.
+    assert "nobody@example.com" not in caplog.text
+    assert "peter@example.com" not in caplog.text
+    assert "wrong-password-123" not in caplog.text
+    assert PASSWORD not in caplog.text

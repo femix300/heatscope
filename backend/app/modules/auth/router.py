@@ -18,6 +18,7 @@ from app.core.envelope import (
     unsupported_media_type_response,
     validation_response,
 )
+from app.core.middleware import client_ip_identity
 from app.modules.auth.dependencies import AuthServiceDep, CurrentUser, SettingsDep
 from app.modules.auth.models import User
 from app.modules.auth.schemas import (
@@ -134,9 +135,16 @@ async def register(payload: RegisterRequest, service: AuthServiceDep) -> JSONRes
     },
 )
 async def login(
-    payload: LoginRequest, service: AuthServiceDep, settings: SettingsDep
+    payload: LoginRequest, request: Request, service: AuthServiceDep, settings: SettingsDep
 ) -> JSONResponse:
-    result = await service.login(payload.email, payload.password)
+    # Same identity the rate limiter uses, so failure logs and limit hits
+    # for one client correlate.
+    client_ip = client_ip_identity(
+        request.headers,
+        request.client.host if request.client else None,
+        settings.trusted_proxy_count,
+    )
+    result = await service.login(payload.email, payload.password, client_ip=client_ip)
     response = JSONResponse(
         content=success_envelope(_auth_body(result, settings)),
         headers={"Cache-Control": "no-store"},

@@ -3,6 +3,7 @@ from typing import Annotated
 
 from pydantic import ConfigDict, EmailStr, Field, field_validator
 
+from app.core.config import PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH
 from app.core.schemas import CamelModel, RequestModel, UtcDatetime
 
 
@@ -26,9 +27,9 @@ class RegisterRequest(RequestModel):
     password: Annotated[
         str,
         Field(
-            min_length=12,
-            max_length=128,
-            description="At least 12 characters and not a common password.",
+            min_length=PASSWORD_MIN_LENGTH,
+            max_length=PASSWORD_MAX_LENGTH,
+            description=(f"At least {PASSWORD_MIN_LENGTH} characters and not a common password."),
         ),
     ]
     display_name: (
@@ -66,7 +67,7 @@ class LoginRequest(RequestModel):
         EmailStr,
         Field(description="Normalised to lowercase before lookup."),
     ]
-    password: Annotated[str, Field(min_length=1, max_length=128)]
+    password: Annotated[str, Field(min_length=1, max_length=PASSWORD_MAX_LENGTH)]
 
     @field_validator("email", mode="before")
     @classmethod

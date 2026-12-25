@@ -181,14 +181,22 @@ async def _handle_app_error(request: Request, exception: Exception) -> JSONRespo
 
 async def _handle_integrity_error(request: Request, exception: Exception) -> JSONResponse:
     # Defense in depth: services translate the integrity errors they expect,
-    # so one reaching here is logged with its traceback rather than masked,
-    # and the client gets the catalogue conflict without database detail.
-    # Conflict, not validation: the request already passed validation, so
-    # what failed is its fit with stored state and constraints.
+    # so one reaching here is logged rather than masked, and the client gets
+    # the catalogue conflict without database detail. Only the exception
+    # type and request context are logged: str(exc) on a SQLAlchemy error
+    # carries the bound parameters, and the logging formatter drops the
+    # message for the same reason. Conflict, not validation: the request
+    # already passed validation, so what failed is its fit with stored
+    # state and constraints.
     logger.error(
         "integrity_error",
         exc_info=exception,
-        extra={"event": "integrity_error", "path": request.url.path},
+        extra={
+            "event": "integrity_error",
+            "exception_type": type(exception).__name__,
+            "method": request.method,
+            "path": request.url.path,
+        },
     )
     error = ConflictError()
     return JSONResponse(
@@ -316,10 +324,16 @@ async def _handle_http_exception(request: Request, exception: Exception) -> JSON
 
 
 async def _handle_unhandled_exception(request: Request, exception: Exception) -> JSONResponse:
+    # Type and context only, never str(exception): see _handle_integrity_error.
     logger.error(
         "unhandled_exception",
         exc_info=exception,
-        extra={"event": "unhandled_exception", "path": request.url.path},
+        extra={
+            "event": "unhandled_exception",
+            "exception_type": type(exception).__name__,
+            "method": request.method,
+            "path": request.url.path,
+        },
     )
     error = InternalAppError()
     return JSONResponse(

@@ -50,7 +50,8 @@ class AuthService:
         self._clock = clock or (lambda: datetime.now(UTC))
 
     async def register(self, email: str, password: str, display_name: str | None) -> User:
-        if len(password) < self._settings.password_min_length:
+        # Length counts the NFKC-normalised form, which is what gets hashed.
+        if len(security.normalise_password(password)) < self._settings.password_min_length:
             raise ValidationAppError(
                 details=[
                     ErrorDetail(
@@ -62,7 +63,7 @@ class AuthService:
                     )
                 ]
             )
-        if security.is_common_password(password):
+        if security.is_common_password(password, email=email, display_name=display_name):
             raise ValidationAppError(
                 details=[ErrorDetail(field="password", issue="Password is too common.")]
             )
@@ -93,18 +94,25 @@ class AuthService:
         )
         return created
 
-    async def login(self, email: str, password: str) -> AuthResult:
+    async def login(self, email: str, password: str, client_ip: str | None = None) -> AuthResult:
         user = await self._users.get_by_email(email)
         # End the read transaction before verifying, so the pooled connection
         # is not held across the hash; loaded user fields stay readable.
         await self._uow.release()
         if user is None or not user.is_active:
             await self._password_hasher.verify_dummy_password(password)
+            # The response stays generic, but the failure is a security
+            # event: IP and hashed email, never the address or password.
+            self._log_login_failed(
+                email,
+                reason="unknown_email" if user is None else "inactive_account",
+                client_ip=client_ip,
+                user_id=user.id if user is not None else None,
+            )
             raise InvalidCredentialsError()
         if not await self._password_hasher.verify_password(password, user.password_hash):
-            logger.warning(
-                "login_failed",
-                extra={"event": "login_failed", "user_id": str(user.id)},
+            self._log_login_failed(
+                email, reason="wrong_password", client_ip=client_ip, user_id=user.id
             )
             raise InvalidCredentialsError()
         if self._password_hasher.password_needs_rehash(user.password_hash):
@@ -116,6 +124,25 @@ class AuthService:
             extra={"event": "login_succeeded", "user_id": str(user.id)},
         )
         return result
+
+    def _log_login_failed(
+        self,
+        email: str,
+        *,
+        reason: str,
+        client_ip: str | None,
+        user_id: uuid.UUID | None,
+    ) -> None:
+        extra: dict[str, str] = {
+            "event": "login_failed",
+            "reason": reason,
+            "email_hash": security.hash_email(email),
+        }
+        if client_ip is not None:
+            extra["client_ip"] = client_ip
+        if user_id is not None:
+            extra["user_id"] = str(user_id)
+        logger.warning("login_failed", extra=extra)
 
     async def refresh(self, refresh_token: str | None) -> AuthResult:
         if not refresh_token:

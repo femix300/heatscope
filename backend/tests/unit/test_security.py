@@ -100,3 +100,87 @@ def test_refresh_token_hash_is_stable_and_not_the_token() -> None:
     token = security.generate_refresh_token()
     assert security.hash_refresh_token(token) == security.hash_refresh_token(token)
     assert token not in security.hash_refresh_token(token)
+
+
+@pytest.mark.parametrize(
+    "password",
+    [
+        "password12345",
+        "Password123456",
+        "password12345!",
+        "p@ssw0rd12345",
+        "P@55w0rd!2024",
+        "sunshine2024!",
+        "qwertyuiop123",
+        "letmein12345",
+        "iloveyou1234",
+        "123456789012",
+        "football1234",
+    ],
+)
+def test_common_passwords_and_variants_are_denylisted(password: str) -> None:
+    assert security.is_common_password(password)
+
+
+@pytest.mark.parametrize(
+    "password",
+    [
+        "correct-horse-battery",
+        "Tr0ub4dor&3-horse",
+        "lagos-rainy-season-9",
+        "ada-correct-horse-9",
+    ],
+)
+def test_uncommon_passwords_pass_the_denylist(password: str) -> None:
+    assert not security.is_common_password(password)
+
+
+def test_denylist_rejects_containment_of_email_name_and_product() -> None:
+    assert security.is_common_password("peter-horse-battery-9", email="peter.ajimoti@example.com")
+    assert security.is_common_password("ajimoti-horse-battery", email="peter.ajimoti@example.com")
+    assert security.is_common_password("lovelace-horse-99", display_name="Ada Lovelace")
+    assert security.is_common_password("heatscope-2024-x")
+    # Separators between letters do not evade the containment check.
+    assert security.is_common_password("heat-scope-2024-x")
+    # Short name parts are not rejected on: "ada" sits inside too many
+    # unrelated passwords to be a useful signal.
+    assert not security.is_common_password(
+        "ada-correct-horse-9", email="ada@example.com", display_name="Ada Lovelace"
+    )
+
+
+async def test_nfkc_equivalent_passwords_hash_and_verify_the_same() -> None:
+    hasher = security.BoundedPasswordHasher()
+    # Full-width spelling of the same password; NFKC folds it to ASCII.
+    full_width = "\uff43\uff4f\uff52\uff52\uff45\uff43\uff54-horse-battery"
+    hashed = await hasher.hash_password(full_width)
+    assert await hasher.verify_password("correct-horse-battery", hashed)
+    assert await hasher.verify_password(full_width, hashed)
+    # The denylist sees through compatibility characters too.
+    assert security.is_common_password("\uff50\uff41\uff53\uff53\uff57\uff4f\uff52\uff4412345")
+
+
+def test_unknown_role_claim_is_rejected(settings: Settings) -> None:
+    with pytest.raises(ValueError, match="unknown role"):
+        security.create_access_token(settings, uuid.uuid4(), "superuser")
+    # A token minted elsewhere with an unknown role does not decode, even
+    # with a valid signature; known roles round-trip.
+    import jwt as pyjwt
+
+    now = datetime.now(UTC)
+    forged = pyjwt.encode(
+        {
+            "sub": str(uuid.uuid4()),
+            "role": "superuser",
+            "iat": now,
+            "exp": now + timedelta(minutes=5),
+            "iss": settings.jwt_issuer,
+            "aud": settings.jwt_audience,
+        },
+        settings.jwt_secret_key,
+        algorithm="HS256",
+    )
+    with pytest.raises(UnauthorizedError):
+        security.decode_access_token(settings, forged)
+    admin = security.create_access_token(settings, uuid.uuid4(), "admin")
+    assert security.decode_access_token(settings, admin).role == "admin"

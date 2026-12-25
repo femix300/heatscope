@@ -24,10 +24,22 @@ from app.core.errors import (
 )
 from app.core.logging import get_logger, request_id_var
 from app.core.rate_limit import RateLimiter
-from app.core.security import decode_access_token
+from app.core.security import decode_access_token, hash_email
 
 logger = get_logger("app.http")
-_SENSITIVE_QUERY_PARAMS = frozenset({"token", "access_token", "api_key", "key", "password"})
+_SENSITIVE_QUERY_PARAMS = frozenset(
+    {
+        "access_token",
+        "api_key",
+        "code",
+        "email",
+        "key",
+        "password",
+        "refresh_token",
+        "secret",
+        "token",
+    }
+)
 _REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 
 
@@ -490,5 +502,4 @@ def _login_account_identity(body: bytes) -> str | None:
     email = payload.get("email")
     if not isinstance(email, str) or not email.strip():
         return None
-    normalised = email.strip().lower()
-    return hashlib.sha256(normalised.encode()).hexdigest()
+    return hash_email(email)

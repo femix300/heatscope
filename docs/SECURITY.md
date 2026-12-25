@@ -15,9 +15,24 @@ promises what v1 implements; anything deferred is named as deferred.
 - `POST /api/v1/auth/register` with email and password. Email is normalised
   (trimmed, lowercased) before storage and uniqueness checks.
 - Password rules: minimum 12 characters, maximum 128 characters, no composition
-  rules (no forced symbols or mixed case; length is the control), checked against a
-  denylist of common passwords. The password is never logged, echoed, or stored in
-  any form other than its hash.
+  rules (no forced symbols or mixed case; length is the control). The minimum is
+  fixed at 12 in config (`PASSWORD_MIN_LENGTH` accepts no other value) and the
+  schema and service read the same constant, so the layers cannot disagree.
+  Passwords are NFKC-normalised before hashing, verification, and denylist
+  checks, so visually identical spellings cannot bypass the denylist or lock a
+  user out; hashes created before normalisation existed for passwords with
+  compatibility characters would not verify afterwards, which is acceptable
+  pre-launch and would need a reset flow after launch. The password is never
+  logged, echoed, or stored in any form other than its hash.
+- The denylist is a vendored corpus of the 10,001 most common passwords
+  (SecLists `Passwords/Common-Credentials/10k-most-common.txt`, MIT licence,
+  vendored at `backend/app/core/common_passwords.txt` with its source header;
+  never fetched at runtime). A candidate is rejected when any normalised
+  variant matches the corpus: case-folded, stripped of trailing digits and
+  punctuation, and leet-decoded (`p@ssw0rd12345` and `Password12345!` both
+  match `password`). Passwords containing the email local-part, a display-name
+  part (four characters or longer, so short names do not false-positive), or
+  "heatscope" are also rejected, including with separators between letters.
 - Duplicate email returns 409 with a generic message. Registration responses do not
   confirm whether an email is already registered beyond what the flow requires.
 - Passwords are hashed with Argon2id. Parameters are pinned in code
@@ -39,11 +54,19 @@ promises what v1 implements; anything deferred is named as deferred.
   token is set as a cookie (flags below). Token responses carry
   `Cache-Control: no-store`. The access token is kept in memory in the
   Angular app only; it is never written to localStorage or sessionStorage.
-- Access token lifetime: 15 minutes. Claims are minimal: subject (user ID), role,
-  issued-at, expiry, issuer, audience. No email, no PII, no permissions list that can
-  go stale.
-- Login attempts are rate limited per account and per IP (see rate limits), and
-  repeated failures are logged as security events without the attempted password.
+- Access token lifetime: 15 minutes, and config cannot lengthen it (the
+  setting's ceiling is the canonical 15 minutes; refresh likewise caps at
+  7 days). Claims are minimal: subject (user ID), role, issued-at, expiry,
+  issuer, audience. No email, no PII, no permissions list that can go stale.
+  The role claim is validated against the known roles (`user`, `admin`) when a
+  token is decoded, but it is never trusted for authorization: the current
+  user is reloaded from the database on every protected request, so a stale
+  or forged role in an otherwise valid token grants nothing.
+- Login attempts are rate limited per account and per IP (see rate limits).
+  Every login failure (unknown email, inactive account, wrong password) is
+  logged as a `login_failed` security event with the reason, the client IP
+  identity, and the SHA-256 hash of the normalised email, without the raw
+  email or the attempted password; the response stays generic either way.
 
 ### Refresh and rotation
 
@@ -75,8 +98,12 @@ promises what v1 implements; anything deferred is named as deferred.
 ### Token verification
 
 - Every protected request verifies JWT signature, issuer, audience, and expiry
-  server-side. The signing secret comes from validated config, is at least 32 bytes
-  of entropy, and is rotatable through config without a code change.
+  server-side. The algorithm is pinned to HS256 in the settings type, not just
+  by default. The signing secret comes from validated config: at least 32
+  characters, at least 16 distinct characters, and enough per-character
+  entropy that a repeated or typed secret is rejected at startup, with
+  placeholder values rejected outright in production. It is rotatable through
+  config without a code change.
 - Client-supplied user IDs and roles in bodies, query strings, or headers are never
   trusted. Identity comes from the verified token or API key, nowhere else.
 
@@ -267,8 +294,20 @@ The following are never logged, in any field, at any level:
 
 Structured logs carry requestId, user ID where authenticated, endpoint, status,
 duration, and domain IDs. Redaction is enforced in the logging configuration, not
-left to each call site, and a test asserts that auth request logs contain no
-credential material.
+left to each call site: a redacting filter and the formatters replace values
+under sensitive keys (password, token, authorization, cookie, secret, hash,
+email, and similar, including nested fields) and strip credential-shaped
+substrings (bearer tokens, JWTs, Argon2 hashes, `key=value` secrets, email
+addresses) from messages. The one exception is a hashed email (`email_hash`),
+which is how login failures are correlated. Sensitive query parameters
+(`token`, `access_token`, `refresh_token`, `api_key`, `key`, `password`,
+`secret`, `code`, `email`) are redacted in request logs. Exception logs carry
+the exception type and stack frames only, never `str(exc)`: on a SQLAlchemy
+error that string contains the bound parameters (email, password hash, token
+hash). Central error handlers follow the same rule, logging exception type,
+method, and path. Tests assert that formatted log output, including a
+simulated integrity error with bound parameters, contains no credential
+material.
 
 ## Audit events
 

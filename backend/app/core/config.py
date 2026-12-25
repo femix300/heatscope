@@ -1,7 +1,9 @@
+import math
 import os
+from collections import Counter
 from enum import StrEnum
 from functools import lru_cache
-from typing import Annotated, Self
+from typing import Annotated, Literal, Self
 from urllib.parse import urlparse
 
 from pydantic import AliasChoices, Field, field_validator, model_validator
@@ -41,6 +43,13 @@ class WeatherProviderName(StrEnum):
 class StorageBackend(StrEnum):
     LOCAL = "local"
     S3 = "s3"
+
+
+# Canonical password length bounds (docs/SECURITY.md). The schema, the
+# service, and the settings field all read these, so the minimum cannot
+# drift between layers again.
+PASSWORD_MIN_LENGTH: Literal[12] = 12
+PASSWORD_MAX_LENGTH = 128
 
 
 def _env_file_path() -> str:
@@ -86,16 +95,18 @@ class Settings(BaseSettings):
     alert_cooldown_minutes: int = Field(default=360, ge=0)
 
     jwt_secret_key: str = Field(min_length=32)
-    jwt_algorithm: str = "HS256"
+    jwt_algorithm: Literal["HS256"] = "HS256"
     jwt_issuer: str = "heatscope"
     jwt_audience: str = "heatscope-api"
-    access_token_expire_minutes: int = Field(default=15, ge=1, le=1440)
-    refresh_token_expire_days: int = Field(default=7, ge=1, le=90)
+    # Ceilings are the canonical lifetimes in docs/SECURITY.md, not just
+    # defaults: a deployment may shorten them, never lengthen them.
+    access_token_expire_minutes: int = Field(default=15, ge=1, le=15)
+    refresh_token_expire_days: int = Field(default=7, ge=1, le=7)
     refresh_cookie_name: str = "heatscope_refresh"
     cookie_secure: bool = False
     cookie_samesite: CookieSameSite = CookieSameSite.LAX
     cookie_domain: str | None = None
-    password_min_length: int = Field(default=12, ge=8, le=128)
+    password_min_length: Literal[12] = PASSWORD_MIN_LENGTH
 
     cors_allowed_origins: Annotated[list[str], NoDecode] = Field(
         default_factory=lambda: ["http://localhost:4200"]
@@ -164,6 +175,24 @@ class Settings(BaseSettings):
     def parse_cors_origins(cls, value: object) -> object:
         if isinstance(value, str):
             return [origin.strip() for origin in value.split(",") if origin.strip()]
+        return value
+
+    @field_validator("jwt_secret_key")
+    @classmethod
+    def validate_jwt_secret_entropy(cls, value: str) -> str:
+        # Length alone accepts "a" * 32. Require enough distinct characters
+        # and per-character entropy that a generated secret passes easily
+        # and a typed or repeated one does not; the .env.example placeholder
+        # still passes in development and is rejected in production below.
+        counts = Counter(value)
+        entropy = -sum(
+            (count / len(value)) * math.log2(count / len(value)) for count in counts.values()
+        )
+        if len(counts) < 16 or entropy < 3.5:
+            raise ValueError(
+                "JWT_SECRET_KEY has too little entropy; generate one with "
+                'python3 -c "import secrets; print(secrets.token_urlsafe(48))"'
+            )
         return value
 
     @field_validator("database_url", "test_database_url")
@@ -256,8 +285,9 @@ class Settings(BaseSettings):
             raise ValueError("RATE_LIMIT_ENABLED=false is not allowed in production")
         if self.database_echo_sql:
             raise ValueError("DATABASE_ECHO_SQL=true is not allowed in production")
-        if self.jwt_secret_key.startswith("replace-with"):
-            raise ValueError("JWT_SECRET_KEY still holds the .env.example placeholder")
+        lowered_secret = self.jwt_secret_key.lower()
+        if any(marker in lowered_secret for marker in ("replace-with", "placeholder", "changeme")):
+            raise ValueError("JWT_SECRET_KEY still holds a placeholder value")
 
 
 @lru_cache

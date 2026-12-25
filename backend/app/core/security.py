@@ -1,11 +1,15 @@
 import asyncio
 import contextlib
 import hashlib
+import re
 import secrets
+import unicodedata
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from functools import lru_cache
+from pathlib import Path
 from typing import ParamSpec, Protocol, TypeVar
 
 import jwt
@@ -45,7 +49,15 @@ DUMMY_PASSWORD_HASH = (
     "MkZ95SbuL510CBOlxPYzh6Rt7/gPnS6uBb7gnjx8+VI"
 )
 
-COMMON_PASSWORDS = frozenset(
+# Vendored top-password corpus (see the header of common_passwords.txt for
+# source and licence). Loaded lazily on first registration so importing this
+# module stays cheap, and never fetched at runtime.
+_COMMON_PASSWORDS_PATH = Path(__file__).with_name("common_passwords.txt")
+
+# The extra entries are long forms the corpus only holds in short form; the
+# suffix-stripping check below already catches most of them, these stay as
+# belt and braces for exact matches.
+_EXTRA_COMMON_PASSWORDS = frozenset(
     {
         "123456789012",
         "123456789123",
@@ -83,14 +95,116 @@ COMMON_PASSWORDS = frozenset(
     }
 )
 
+_LEET_TRANSLATION = str.maketrans(
+    {"0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "@": "a", "$": "s", "!": "i"}
+)
+_TRAILING_SUFFIX = re.compile(r"[0-9\W_]+$")
+_NON_ALPHANUMERIC = re.compile(r"[^a-z0-9]+")
+
+# Mirrors the users.role check constraint. The role claim is validated
+# against this set on decode but never trusted for authorization: the
+# current user is always reloaded from the database.
+KNOWN_ROLES = frozenset({"user", "admin"})
+
+
+def normalise_password(password: str) -> str:
+    """NFKC-normalise a password before hashing, verifying, and checking.
+
+    Without this, visually identical passwords with different compatibility
+    characters (full-width letters, ligatures) hash differently and the
+    denylist can be bypassed with them. Applied in the hash and verify
+    helpers below so register and login cannot drift apart.
+    """
+    return unicodedata.normalize("NFKC", password)
+
+
+def _denylist_form(value: str) -> str:
+    return normalise_password(value).strip().casefold()
+
+
+def _leet_form(value: str) -> str:
+    return value.translate(_LEET_TRANSLATION)
+
+
+@lru_cache(maxsize=1)
+def _common_passwords() -> frozenset[str]:
+    entries = {
+        _denylist_form(line)
+        for line in _COMMON_PASSWORDS_PATH.read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.startswith("#")
+    }
+    entries |= _EXTRA_COMMON_PASSWORDS
+    # Leet-decoded forms too, so "p@ssw0rd" in the corpus also blocks the
+    # plain spelling and vice versa.
+    return frozenset(entries | {_leet_form(entry) for entry in entries})
+
+
+def _password_variants(password: str) -> set[str]:
+    """Spellings of a candidate that must all miss the corpus.
+
+    People pad a common password with trailing digits or punctuation and
+    swap in leet characters; checking only the exact string lets
+    "Password12345!" through, so each undoing is checked as well.
+    """
+    base = _denylist_form(password)
+    variants = {base, _leet_form(base)}
+    for variant in list(variants):
+        stripped = _TRAILING_SUFFIX.sub("", variant)
+        variants.add(stripped)
+        variants.add(_leet_form(stripped))
+    return variants
+
+
+def _containment_tokens(email: str | None, display_name: str | None) -> set[str]:
+    tokens = {"heatscope"}
+    candidates: list[str] = []
+    if email:
+        candidates.append(email.partition("@")[0])
+    if display_name:
+        candidates.append(display_name)
+    for candidate in candidates:
+        folded = _denylist_form(candidate)
+        candidates_parts = _NON_ALPHANUMERIC.split(folded)
+        candidates_parts.append(_NON_ALPHANUMERIC.sub("", folded))
+        # Short parts ("ada", "al") appear inside unrelated passwords too
+        # often to reject on; four characters is the false-positive guard.
+        tokens.update(part for part in candidates_parts if len(part) >= 4)
+    return tokens
+
+
+def is_common_password(
+    password: str, *, email: str | None = None, display_name: str | None = None
+) -> bool:
+    """True when a candidate password is denylisted.
+
+    Corpus match on any normalised variant, or containment of the email
+    local-part, a display-name part, or "heatscope" (checked on the
+    alphanumeric-compacted form too, so separators do not evade it).
+    """
+    variants = _password_variants(password)
+    if variants & _common_passwords():
+        return True
+    compacted = {_NON_ALPHANUMERIC.sub("", variant) for variant in variants}
+    return any(
+        token in variant or token in compact
+        for token in _containment_tokens(email, display_name)
+        for variant in variants
+        for compact in compacted
+    )
+
+
+def hash_email(email: str) -> str:
+    """SHA-256 of the normalised email, for logs and rate-limit keys."""
+    return hashlib.sha256(email.strip().lower().encode()).hexdigest()
+
 
 def _hash_password(password: str) -> str:
-    return _password_hasher.hash(password)
+    return _password_hasher.hash(normalise_password(password))
 
 
 def _verify_password(password: str, password_hash: str) -> bool:
     try:
-        return _password_hasher.verify(password_hash, password)
+        return _password_hasher.verify(password_hash, normalise_password(password))
     except (VerifyMismatchError, VerificationError, InvalidHashError):
         return False
 
@@ -159,10 +273,6 @@ class BoundedPasswordHasher:
             self._semaphore.release()
 
 
-def is_common_password(password: str) -> bool:
-    return password.lower() in COMMON_PASSWORDS
-
-
 @dataclass(frozen=True)
 class AccessTokenClaims:
     user_id: uuid.UUID
@@ -173,6 +283,8 @@ class AccessTokenClaims:
 def create_access_token(
     settings: Settings, user_id: uuid.UUID, role: str, now: datetime | None = None
 ) -> str:
+    if role not in KNOWN_ROLES:
+        raise ValueError(f"unknown role: {role}")
     issued_at = now or datetime.now(UTC)
     payload = {
         "sub": str(user_id),
@@ -196,9 +308,12 @@ def decode_access_token(settings: Settings, token: str) -> AccessTokenClaims:
             audience=settings.jwt_audience,
             options={"require": ["sub", "role", "iat", "exp", "iss", "aud"]},
         )
+        role = str(payload["role"])
+        if role not in KNOWN_ROLES:
+            raise UnauthorizedError("Access token is invalid or expired.")
         return AccessTokenClaims(
             user_id=uuid.UUID(str(payload["sub"])),
-            role=str(payload["role"]),
+            role=role,
             expires_at=datetime.fromtimestamp(int(payload["exp"]), tz=UTC),
         )
     except (jwt.InvalidTokenError, ValueError, KeyError) as error:
