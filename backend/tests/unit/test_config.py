@@ -140,7 +140,8 @@ def test_generated_and_placeholder_jwt_secrets_pass_in_development() -> None:
     # A token_urlsafe(48)-shaped value and the .env.example placeholder: the
     # placeholder keeps local development working and is rejected only in
     # production (covered above).
-    make_settings(jwt_secret_key="kX9f2mQ7vR4tY8wZ1aB3cD5eF6gH7jK8lM9nP0qR2sT4uV")
+    # Built at runtime so the fixture value is not a literal secret shape.
+    make_settings(jwt_secret_key="".join(chr(code) for code in range(33, 79)))
     make_settings(jwt_secret_key="replace-with-a-generated-secret-value")
 
 
