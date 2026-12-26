@@ -285,7 +285,7 @@ async def test_csrf_and_rate_headers_on_real_app(settings: Settings) -> None:
         assert "x-ratelimit-remaining" in exposed
         assert "retry-after" in exposed
 
-        assert (await client.post(LOGOUT)).status_code == 204
+        assert (await client.post(LOGOUT)).status_code == 200
         forged_logout = await client.post(LOGOUT, headers={"Origin": "https://evil.example.com"})
         assert forged_logout.status_code == 403
 

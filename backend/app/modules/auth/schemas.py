@@ -101,3 +101,13 @@ class AuthResponse(CamelModel):
         Field(description="Access token lifetime in seconds.", examples=[900]),
     ]
     user: UserResponse
+
+
+class LogoutResponse(CamelModel):
+    message: Annotated[
+        str,
+        Field(
+            description="Confirmation the session was revoked and the cookie cleared.",
+            examples=["Logged out successfully."],
+        ),
+    ]

@@ -324,7 +324,9 @@ Mapping rules:
 - Refresh tokens travel only in an HttpOnly, Secure (in production), SameSite=Lax
   cookie scoped to the auth path. `POST /auth/refresh` reads the cookie, rotates
   the refresh token, and returns a new access token. `POST /auth/logout` revokes
-  the refresh token server-side and clears the cookie. Refresh tokens are never
+  the refresh token server-side, clears the cookie, and returns 200 with a
+  confirmation message in the envelope (idempotent: unknown cookies get the
+  same response). Refresh tokens are never
   returned in a response body and never accepted from a header or query parameter.
 - `POST /auth/login`, `/auth/register`, `/auth/refresh`, and `/auth/logout`
   reject a browser `Origin` (or `Referer`, when `Origin` is absent) that is not

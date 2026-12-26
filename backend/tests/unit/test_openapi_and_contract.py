@@ -279,7 +279,8 @@ async def test_no_body_endpoints_do_not_require_json(client: AsyncClient) -> Non
     assert refresh.headers["www-authenticate"] == "Bearer"
 
     logout = await client.post("/api/v1/auth/logout")
-    assert logout.status_code == 204
+    assert logout.status_code == 200
+    assert logout.json()["data"]["message"] == "Logged out successfully."
 
     areas = await client.get("/api/v1/areas")
     assert areas.status_code == 401

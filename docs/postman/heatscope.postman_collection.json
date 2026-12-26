@@ -411,7 +411,7 @@
                 "logout"
               ]
             },
-            "description": "Revokes the refresh session family server-side and clears the cookie. After this, refresh returns 401. The access token itself stays valid until it expires (15 min max); there is no denylist by design."
+            "description": "Revokes the refresh session family server-side and clears the cookie. Returns 200 with a confirmation message in the envelope. After this, refresh returns 401. The access token itself stays valid until it expires (15 min max); there is no denylist by design."
           },
           "response": [],
           "event": [
@@ -419,8 +419,15 @@
               "listen": "test",
               "script": {
                 "exec": [
-                  "pm.test(\"Status is 204\", function () { pm.response.to.have.status(204); });",
-                  "",
+                  "pm.test(\"Status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Envelope is a success with meta\", function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.success).to.eql(true);",
+                  "    pm.expect(body.meta.requestId).to.be.a(\"string\").and.not.empty;",
+                  "});",
+                  "pm.test(\"Logout confirmation message\", function () {",
+                  "    pm.expect(pm.response.json().data.message).to.eql(\"Logged out successfully.\");",
+                  "});",
                   "pm.test(\"Cookie cleared\", function () {",
                   "    const cookie = pm.response.headers.get(\"Set-Cookie\") || \"\";",
                   "    pm.expect(cookie).to.include(\"heatscope_refresh=\");",

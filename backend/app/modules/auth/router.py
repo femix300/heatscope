@@ -24,6 +24,7 @@ from app.modules.auth.models import User
 from app.modules.auth.schemas import (
     AuthResponse,
     LoginRequest,
+    LogoutResponse,
     RegisterRequest,
     UserResponse,
 )
@@ -206,23 +207,33 @@ async def refresh(request: Request, service: AuthServiceDep, settings: SettingsD
 
 @router.post(
     "/logout",
-    status_code=204,
     summary="Log out and revoke the refresh session",
     description=(
         "Cookie-authenticated: revokes the refresh session named by the "
         "HttpOnly refresh cookie and clears the cookie. Idempotent: a "
-        "missing or unknown cookie still returns 204. No request body."
+        "missing or unknown cookie still returns 200 with the same "
+        "confirmation message. No request body."
     ),
+    response_model=Envelope[LogoutResponse],
     responses={
-        204: {"description": "Logged out; refresh cookie cleared. No body."},
+        200: {
+            "model": Envelope[LogoutResponse],
+            "description": "Logged out; refresh cookie cleared.",
+            "headers": _REFRESH_COOKIE_HEADER,
+        },
         403: forbidden_response("FORBIDDEN: cross-origin request rejected."),
         429: rate_limited_response(),
         500: internal_error_response(),
     },
 )
-async def logout(request: Request, service: AuthServiceDep, settings: SettingsDep) -> Response:
+async def logout(request: Request, service: AuthServiceDep, settings: SettingsDep) -> JSONResponse:
     await service.logout(request.cookies.get(settings.refresh_cookie_name))
-    response = Response(status_code=204)
+    response = JSONResponse(
+        content=success_envelope(
+            LogoutResponse(message="Logged out successfully.").model_dump(by_alias=True)
+        ),
+        headers={"Cache-Control": "no-store"},
+    )
     response.delete_cookie(
         key=settings.refresh_cookie_name,
         path=f"{settings.api_v1_prefix}/auth",

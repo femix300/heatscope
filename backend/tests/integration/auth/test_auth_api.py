@@ -180,7 +180,7 @@ async def test_refresh_racing_logout_leaves_no_live_session(
         post_with_refresh_cookie(api_app, "/api/v1/auth/logout", refresh_token),
     )
 
-    assert logout.status_code == 204
+    assert logout.status_code == 200
     # Either logout wins and refresh is rejected, or refresh wins and logout
     # then revokes the newly issued token with the rest of the family.
     assert refreshed.status_code in (200, 401)
@@ -198,7 +198,8 @@ async def test_logout_invalidates_refresh(api_client: AsyncClient) -> None:
     await login(api_client)
     pre_logout_token = api_client.cookies["heatscope_refresh"]
     logout = await api_client.post("/api/v1/auth/logout")
-    assert logout.status_code == 204
+    assert logout.status_code == 200
+    assert logout.json()["data"]["message"] == "Logged out successfully."
     clearing_cookie = logout.headers["set-cookie"]
     assert clearing_cookie.split(";", 1)[0] in (
         "heatscope_refresh=",
