@@ -1,10 +1,12 @@
+import math
 import os
+from collections import Counter
 from enum import StrEnum
 from functools import lru_cache
-from typing import Annotated, Self
-from urllib.parse import urlparse
+from typing import Annotated, Literal, Self
+from urllib.parse import unquote, urlparse
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
@@ -43,6 +45,13 @@ class StorageBackend(StrEnum):
     S3 = "s3"
 
 
+# Canonical password length bounds (docs/SECURITY.md). The schema, the
+# service, and the settings field all read these, so the minimum cannot
+# drift between layers again.
+PASSWORD_MIN_LENGTH: Literal[12] = 12
+PASSWORD_MAX_LENGTH = 128
+
+
 def _env_file_path() -> str:
     configured = os.environ.get("HEATSCOPE_ENV_FILE")
     if configured:
@@ -57,6 +66,7 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         extra="ignore",
         case_sensitive=False,
+        populate_by_name=True,
     )
 
     app_env: AppEnv
@@ -85,16 +95,21 @@ class Settings(BaseSettings):
     alert_cooldown_minutes: int = Field(default=360, ge=0)
 
     jwt_secret_key: str = Field(min_length=32)
-    jwt_algorithm: str = "HS256"
+    jwt_algorithm: Literal["HS256"] = "HS256"
     jwt_issuer: str = "heatscope"
     jwt_audience: str = "heatscope-api"
-    access_token_expire_minutes: int = Field(default=15, ge=1, le=1440)
-    refresh_token_expire_days: int = Field(default=7, ge=1, le=90)
+    # Ceilings are the canonical lifetimes in docs/SECURITY.md, not just
+    # defaults: a deployment may shorten them, never lengthen them.
+    access_token_expire_minutes: int = Field(default=15, ge=1, le=15)
+    refresh_token_expire_days: int = Field(default=7, ge=1, le=7)
     refresh_cookie_name: str = "heatscope_refresh"
     cookie_secure: bool = False
     cookie_samesite: CookieSameSite = CookieSameSite.LAX
     cookie_domain: str | None = None
-    password_min_length: int = Field(default=12, ge=8, le=128)
+    # ge == le pins the canonical value while still coercing the env string.
+    password_min_length: int = Field(
+        default=PASSWORD_MIN_LENGTH, ge=PASSWORD_MIN_LENGTH, le=PASSWORD_MIN_LENGTH
+    )
 
     cors_allowed_origins: Annotated[list[str], NoDecode] = Field(
         default_factory=lambda: ["http://localhost:4200"]
@@ -102,9 +117,27 @@ class Settings(BaseSettings):
     cors_allow_credentials: bool = True
 
     rate_limit_enabled: bool = True
+    # General buckets: authenticated per user, unauthenticated per IP.
     rate_limit_default_per_minute: int = Field(default=300, ge=1)
-    rate_limit_auth_per_minute: int = Field(default=10, ge=1)
+    rate_limit_unauthenticated_per_minute: int = Field(default=60, ge=1)
+    # Login and register are separate buckets so register spam from a shared
+    # NAT cannot lock out logins, and vice versa. The login IP setting keeps
+    # the old RATE_LIMIT_AUTH_PER_MINUTE name as an alias so existing
+    # deployments keep their configured value instead of silently resetting.
+    rate_limit_login_ip_per_minute: int = Field(
+        default=10,
+        ge=1,
+        validation_alias=AliasChoices(
+            "rate_limit_login_ip_per_minute", "rate_limit_auth_per_minute"
+        ),
+    )
+    rate_limit_login_account_per_15_minutes: int = Field(default=5, ge=1)
+    rate_limit_register_per_hour: int = Field(default=10, ge=1)
+    rate_limit_refresh_per_hour: int = Field(default=30, ge=1)
     rate_limit_analysis_submit_per_hour: int = Field(default=20, ge=1)
+    # Bounds both connecting to Redis and waiting on a reply, so a stalled
+    # Redis cannot hang an auth request.
+    rate_limit_redis_timeout_seconds: float = Field(default=1.0, gt=0, le=10)
 
     analysis_max_area_km2: float = Field(default=2500, gt=0)
     analysis_max_polygon_vertices: int = Field(default=1000, ge=4)
@@ -145,6 +178,24 @@ class Settings(BaseSettings):
     def parse_cors_origins(cls, value: object) -> object:
         if isinstance(value, str):
             return [origin.strip() for origin in value.split(",") if origin.strip()]
+        return value
+
+    @field_validator("jwt_secret_key")
+    @classmethod
+    def validate_jwt_secret_entropy(cls, value: str) -> str:
+        # Length alone accepts "a" * 32. Require enough distinct characters
+        # and per-character entropy that a generated secret passes easily
+        # and a typed or repeated one does not; the .env.example placeholder
+        # still passes in development and is rejected in production below.
+        counts = Counter(value)
+        entropy = -sum(
+            (count / len(value)) * math.log2(count / len(value)) for count in counts.values()
+        )
+        if len(counts) < 16 or entropy < 3.5:
+            raise ValueError(
+                "JWT_SECRET_KEY has too little entropy; generate one with "
+                'python3 -c "import secrets; print(secrets.token_urlsafe(48))"'
+            )
         return value
 
     @field_validator("database_url", "test_database_url")
@@ -220,9 +271,16 @@ class Settings(BaseSettings):
     def _validate_test_database(self) -> None:
         if not self.test_database_url:
             raise ValueError("TEST_DATABASE_URL is required when APP_ENV=test")
-        test_database_name = urlparse(self.test_database_url).path.lstrip("/")
-        if "test" not in test_database_name:
-            raise ValueError("TEST_DATABASE_URL must name a test database")
+        test_database_name = unquote(urlparse(self.test_database_url).path).lstrip("/")
+        # Suffix, not substring: "latest" contains "test" and is not a test
+        # database. The integration fixtures apply the same rule before
+        # truncating.
+        if (
+            "/" in test_database_name
+            or not test_database_name.endswith("_test")
+            or test_database_name == "_test"
+        ):
+            raise ValueError("TEST_DATABASE_URL must name a database ending in _test")
         if self.test_database_url == self.database_url:
             raise ValueError("TEST_DATABASE_URL must differ from DATABASE_URL")
 
@@ -237,8 +295,9 @@ class Settings(BaseSettings):
             raise ValueError("RATE_LIMIT_ENABLED=false is not allowed in production")
         if self.database_echo_sql:
             raise ValueError("DATABASE_ECHO_SQL=true is not allowed in production")
-        if self.jwt_secret_key.startswith("replace-with"):
-            raise ValueError("JWT_SECRET_KEY still holds the .env.example placeholder")
+        lowered_secret = self.jwt_secret_key.lower()
+        if any(marker in lowered_secret for marker in ("replace-with", "placeholder", "changeme")):
+            raise ValueError("JWT_SECRET_KEY still holds a placeholder value")
 
 
 @lru_cache

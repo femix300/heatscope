@@ -8,8 +8,10 @@ evaluate areas on a schedule and raise alerts when thresholds are breached.
 Status: in development. The backend foundation is in place: configuration, logging,
 the response envelope and error catalogue, middleware, database session and
 migrations setup, health and readiness endpoints, Celery wiring, Docker Compose, and
-CI. There is no authentication and no product feature yet; those land in later phases.
-The Angular frontend arrives in Phase 5.
+CI. Authentication (register, login, refresh rotation, logout) and owner-scoped
+areas with GeoJSON polygon validation are implemented under `/api/v1`. Temperature
+analysis and monitoring land in later phases. The Angular frontend arrives in
+Phase 5.
 
 ## Stack
 

@@ -7,10 +7,12 @@ from pydantic import BaseModel, Field
 
 MAX_PAGE_LIMIT = 100
 DEFAULT_PAGE_LIMIT = 20
+# Bounded so (page - 1) * limit can never overflow a Postgres int8 offset.
+MAX_PAGE = 1_000_000
 
 
 class PaginationParams(BaseModel):
-    page: int = Field(default=1, ge=1)
+    page: int = Field(default=1, ge=1, le=MAX_PAGE)
     limit: int = Field(default=DEFAULT_PAGE_LIMIT, ge=1, le=MAX_PAGE_LIMIT)
 
     @property
@@ -44,7 +46,18 @@ def pagination_meta(params: PaginationParams, total: int) -> PaginationMeta:
 
 
 def get_pagination_params(
-    page: Annotated[int, Query(ge=1)] = 1,
-    limit: Annotated[int, Query(ge=1, le=MAX_PAGE_LIMIT)] = DEFAULT_PAGE_LIMIT,
+    page: Annotated[
+        int,
+        Query(ge=1, le=MAX_PAGE, description="Page number, starting at 1.", examples=[1]),
+    ] = 1,
+    limit: Annotated[
+        int,
+        Query(
+            ge=1,
+            le=MAX_PAGE_LIMIT,
+            description="Maximum items per page.",
+            examples=[20],
+        ),
+    ] = DEFAULT_PAGE_LIMIT,
 ) -> PaginationParams:
     return PaginationParams(page=page, limit=limit)

@@ -1,0 +1,4 @@
+# Test fixture value in test_config.py, not a real credential. The literal
+# was replaced with a runtime-built value; this fingerprint covers the
+# historical commit gitleaks scans on the PR.
+20f9385f9aee47064f9724b176fcada2b316d3ee:backend/tests/unit/test_config.py:generic-api-key:143

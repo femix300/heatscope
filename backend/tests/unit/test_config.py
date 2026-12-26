@@ -91,3 +91,103 @@ def test_production_rejects_placeholder_jwt_secret() -> None:
 def test_test_environment_requires_separate_test_database() -> None:
     with pytest.raises(ValidationError, match="TEST_DATABASE_URL"):
         make_settings(app_env=AppEnv.TEST, test_database_url=None)
+
+
+def test_rate_limit_defaults_match_security_doc() -> None:
+    settings = make_settings()
+    assert settings.rate_limit_default_per_minute == 300
+    assert settings.rate_limit_unauthenticated_per_minute == 60
+    assert settings.rate_limit_login_ip_per_minute == 10
+    assert settings.rate_limit_login_account_per_15_minutes == 5
+    assert settings.rate_limit_register_per_hour == 10
+    assert settings.rate_limit_refresh_per_hour == 30
+    assert settings.rate_limit_redis_timeout_seconds == 1.0
+
+
+def test_legacy_auth_rate_limit_env_name_still_works(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("RATE_LIMIT_LOGIN_IP_PER_MINUTE", raising=False)
+    monkeypatch.setenv("RATE_LIMIT_AUTH_PER_MINUTE", "7")
+    assert make_settings().rate_limit_login_ip_per_minute == 7
+    # The new name wins when both are set.
+    monkeypatch.setenv("RATE_LIMIT_LOGIN_IP_PER_MINUTE", "9")
+    assert make_settings().rate_limit_login_ip_per_minute == 9
+
+
+@pytest.mark.parametrize("algorithm", ["HS384", "HS512", "RS256", "none", "hs256"])
+def test_jwt_algorithm_is_pinned_to_hs256(algorithm: str) -> None:
+    with pytest.raises(ValidationError):
+        make_settings(jwt_algorithm=algorithm)
+    assert make_settings(jwt_algorithm="HS256").jwt_algorithm == "HS256"
+
+
+@pytest.mark.parametrize(
+    "secret",
+    [
+        "a" * 32,
+        "ab" * 16,
+        "abc123" * 6,
+        "passwordpasswordpasswordpassword",
+    ],
+)
+def test_low_entropy_jwt_secret_is_rejected(secret: str) -> None:
+    with pytest.raises(ValidationError, match="entropy"):
+        make_settings(jwt_secret_key=secret)
+
+
+def test_generated_and_placeholder_jwt_secrets_pass_in_development() -> None:
+    # A token_urlsafe(48)-shaped value and the .env.example placeholder: the
+    # placeholder keeps local development working and is rejected only in
+    # production (covered above).
+    # Built at runtime so the fixture value is not a literal secret shape.
+    make_settings(jwt_secret_key="".join(chr(code) for code in range(33, 79)))
+    make_settings(jwt_secret_key="replace-with-a-generated-secret-value")
+
+
+@pytest.mark.parametrize(
+    "marker_secret",
+    [
+        "replace-with-a-generated-secret-value",
+        "this-is-a-placeholder-secret-value-0123456789",
+        "changeme-changeme-changeme-0123456789abcd",
+    ],
+)
+def test_production_rejects_placeholder_jwt_secret_variants(marker_secret: str) -> None:
+    with pytest.raises(ValidationError, match="placeholder"):
+        make_settings(
+            app_env=AppEnv.PRODUCTION,
+            cookie_secure=True,
+            jwt_secret_key=marker_secret,
+        )
+
+
+def test_token_lifetime_ceilings_are_the_canonical_values() -> None:
+    assert make_settings(access_token_expire_minutes=15).access_token_expire_minutes == 15
+    assert make_settings(access_token_expire_minutes=5).access_token_expire_minutes == 5
+    with pytest.raises(ValidationError):
+        make_settings(access_token_expire_minutes=16)
+    assert make_settings(refresh_token_expire_days=7).refresh_token_expire_days == 7
+    assert make_settings(refresh_token_expire_days=1).refresh_token_expire_days == 1
+    with pytest.raises(ValidationError):
+        make_settings(refresh_token_expire_days=8)
+
+
+def test_password_min_length_is_fixed_at_twelve() -> None:
+    assert make_settings().password_min_length == 12
+    assert make_settings(password_min_length=12).password_min_length == 12
+    for value in (8, 11, 13, 16, 128):
+        with pytest.raises(ValidationError):
+            make_settings(password_min_length=value)
+    # Env files deliver strings; the pinned value must still coerce.
+    assert make_settings(password_min_length="12").password_min_length == 12
+
+
+def test_register_schema_uses_the_same_password_minimum() -> None:
+    from app.core.config import PASSWORD_MIN_LENGTH
+    from app.modules.auth.schemas import RegisterRequest
+
+    assert PASSWORD_MIN_LENGTH == make_settings().password_min_length == 12
+    with pytest.raises(ValidationError):
+        RegisterRequest(email="ada@example.com", password="x" * 11)
+    RegisterRequest(email="ada@example.com", password="x" * 12)

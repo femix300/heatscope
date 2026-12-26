@@ -10,6 +10,7 @@ class ErrorCode(StrEnum):
     INVALID_CREDENTIALS = "INVALID_CREDENTIALS"
     FORBIDDEN = "FORBIDDEN"
     NOT_FOUND = "NOT_FOUND"
+    METHOD_NOT_ALLOWED = "METHOD_NOT_ALLOWED"
     CONFLICT = "CONFLICT"
     IDEMPOTENCY_CONFLICT = "IDEMPOTENCY_CONFLICT"
     INVALID_STATE = "INVALID_STATE"
@@ -29,6 +30,7 @@ ERROR_HTTP_STATUS: dict[ErrorCode, int] = {
     ErrorCode.INVALID_CREDENTIALS: 401,
     ErrorCode.FORBIDDEN: 403,
     ErrorCode.NOT_FOUND: 404,
+    ErrorCode.METHOD_NOT_ALLOWED: 405,
     ErrorCode.CONFLICT: 409,
     ErrorCode.IDEMPOTENCY_CONFLICT: 409,
     ErrorCode.INVALID_STATE: 409,
@@ -98,6 +100,11 @@ class ForbiddenError(AppError):
 class NotFoundError(AppError):
     code = ErrorCode.NOT_FOUND
     default_message = "The requested resource was not found."
+
+
+class MethodNotAllowedError(AppError):
+    code = ErrorCode.METHOD_NOT_ALLOWED
+    default_message = "The method is not allowed for this resource."
 
 
 class ConflictError(AppError):

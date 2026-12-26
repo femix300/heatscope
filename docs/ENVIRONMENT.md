@@ -109,17 +109,17 @@ variable. If a setting appears to need a PostGIS toggle, the design is wrong.
 
 | Variable | Required / default | Example placeholder | Notes |
 | --- | --- | --- | --- |
-| `JWT_SECRET_KEY` | Required, no default | `replace-with-a-generated-secret-value` | Minimum 32 characters, validated. Signing key for access tokens. |
-| `JWT_ALGORITHM` | Default `HS256` | `HS256` | Changing algorithm is a security-reviewed change. |
+| `JWT_SECRET_KEY` | Required, no default | `replace-with-a-generated-secret-value` | Minimum 32 characters with an entropy check (at least 16 distinct characters, per-character entropy floor), so a repeated or typed secret fails startup. The placeholder passes in development only and is rejected in production. Signing key for access tokens. |
+| `JWT_ALGORITHM` | Default `HS256`, only accepted value | `HS256` | Pinned by the settings type; any other value fails startup. Changing algorithm is a code change with security review, not a deployment knob. |
 | `JWT_ISSUER` | Default `heatscope` | `heatscope` | Verified on every protected request. |
 | `JWT_AUDIENCE` | Default `heatscope-api` | `heatscope-api` | Verified on every protected request. |
-| `ACCESS_TOKEN_EXPIRE_MINUTES` | Default `15` | `15` | Short-lived by design. Access tokens live in frontend memory only. |
-| `REFRESH_TOKEN_EXPIRE_DAYS` | Default `7` | `7` | Refresh tokens rotate on use and are stored hashed server-side. |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | Default `15`, maximum `15` | `15` | Short-lived by design; config may shorten the lifetime, never lengthen it past the canonical 15 minutes. Access tokens live in frontend memory only. |
+| `REFRESH_TOKEN_EXPIRE_DAYS` | Default `7`, maximum `7` | `7` | Refresh tokens rotate on use and are stored hashed server-side. The 7-day ceiling is canonical; config may only shorten it. |
 | `REFRESH_COOKIE_NAME` | Default `heatscope_refresh` | `heatscope_refresh` | HttpOnly cookie. Never read by frontend JavaScript. |
 | `COOKIE_SECURE` | Default `false` in development, required `true` in production | `false` | Settings validation rejects production with `false`. |
 | `COOKIE_SAMESITE` | Default `lax` | `lax` | One of `lax`, `strict`, `none`. `none` requires `COOKIE_SECURE=true`; validated. |
 | `COOKIE_DOMAIN` | Optional, no default | (unset) | Set only when API and frontend are on sibling subdomains in deployment. |
-| `PASSWORD_MIN_LENGTH` | Default `12` | `12` | Enforced at registration and password change. Argon2 parameters live in code, not env, so they cannot be weakened by deployment config. |
+| `PASSWORD_MIN_LENGTH` | Fixed `12`, only accepted value | `12` | Canonical minimum from SECURITY.md, enforced at registration and password change. The settings field, request schema, and service share one constant, so deployment config cannot weaken or drift it. Argon2 parameters likewise live in code, not env. |
 
 ### CORS
 
@@ -132,10 +132,15 @@ variable. If a setting appears to need a PostGIS toggle, the design is wrong.
 
 | Variable | Required / default | Example placeholder | Notes |
 | --- | --- | --- | --- |
-| `RATE_LIMIT_ENABLED` | Default `true` | `true` | May be disabled in test only. Production with `false` fails validation. |
-| `RATE_LIMIT_DEFAULT_PER_MINUTE` | Default `300` | `300` | Per authenticated user; unauthenticated traffic is limited to 60 per minute per IP. |
-| `RATE_LIMIT_AUTH_PER_MINUTE` | Default `10` | `10` | Login, register, refresh. Stricter on purpose. |
-| `RATE_LIMIT_ANALYSIS_SUBMIT_PER_HOUR` | Default `20` | `20` | Analysis submission is the expensive operation; limit it separately. |
+| `RATE_LIMIT_ENABLED` | Default `true` | `true` | May be disabled in test only. Production with `false` fails validation. CSRF origin checks stay on either way. |
+| `RATE_LIMIT_DEFAULT_PER_MINUTE` | Default `300` | `300` | General authenticated bucket, per user. |
+| `RATE_LIMIT_UNAUTHENTICATED_PER_MINUTE` | Default `60` | `60` | General unauthenticated bucket, per IP. Refresh and logout also count against it. |
+| `RATE_LIMIT_LOGIN_IP_PER_MINUTE` | Default `10` | `10` | Login attempts per IP. The old name `RATE_LIMIT_AUTH_PER_MINUTE` is still accepted as an alias; the new name wins when both are set. |
+| `RATE_LIMIT_LOGIN_ACCOUNT_PER_15_MINUTES` | Default `5` | `5` | Login attempts per account, keyed by hashed normalised email. The credential-stuffing control. |
+| `RATE_LIMIT_REGISTER_PER_HOUR` | Default `10` | `10` | Registrations per IP, in a bucket separate from login. |
+| `RATE_LIMIT_REFRESH_PER_HOUR` | Default `30` | `30` | Refresh attempts per presented refresh token (hashed). |
+| `RATE_LIMIT_ANALYSIS_SUBMIT_PER_HOUR` | Default `20` | `20` | Analysis submission is the expensive operation; limit it separately. Not enforced until the analysis endpoint exists. |
+| `RATE_LIMIT_REDIS_TIMEOUT_SECONDS` | Default `1` | `1` | Redis connect and read timeout for the limiter. On timeout or connection failure, limiting falls back to an in-process window per worker. |
 
 ### Analysis and geospatial limits
 
@@ -146,7 +151,7 @@ decision with a reason in the PR.
 | Variable | Required / default | Example placeholder | Notes |
 | --- | --- | --- | --- |
 | `ANALYSIS_MAX_AREA_KM2` | Default `2500` | `2500` | Polygon area cap, checked before enqueue. |
-| `ANALYSIS_MAX_POLYGON_VERTICES` | Default `1000` | `1000` | Vertex cap, checked before enqueue. |
+| `ANALYSIS_MAX_POLYGON_VERTICES` | Default `1000` | `1000` | Vertex cap, total across all rings, checked before enqueue. |
 | `ANALYSIS_MAX_DATE_RANGE_DAYS` | Default `92` | `92` | One season. Longer ranges are a product decision, not a config tweak. |
 | `ANALYSIS_MIN_RESOLUTION_METERS` | Default `100` | `100` | Synthetic grid spacing floor. Finer grids explode cell counts. |
 | `ANALYSIS_MAX_GRID_CELLS` | Default `10000` | `10000` | Hard cap computed before processing starts. |
@@ -212,7 +217,9 @@ one catalogue, and mirrored in the Angular environment files.
 
 - Generate secrets with a real random source, never by typing something memorable:
   `python -c "import secrets; print(secrets.token_urlsafe(48))"` or
-  `openssl rand -base64 48`. Minimum 32 characters; the settings model enforces it.
+  `openssl rand -base64 48`. Minimum 32 characters plus an entropy check
+  (distinct-character and per-character entropy floors) that rejects repeated
+  or typed values; the settings model enforces both at startup.
 - Development secrets live in the local `.env` only. Production and CI secrets live
   in the host or CI secret store. They are never in the repository, chat messages,
   issues, PR descriptions, screenshots, or logs.

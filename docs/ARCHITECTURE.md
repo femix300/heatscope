@@ -131,12 +131,12 @@ the areas module:
 ```
 modules/areas/
   __init__.py
-  areas.router.py          HTTP routes and dependency wiring
-  areas.schemas.py         Pydantic request and response contracts
-  areas.service.py         business rules
-  areas.repository.py      persistence, behind a protocol
-  areas.models.py          SQLAlchemy models
-  areas.dependencies.py    FastAPI Depends providers for this module
+  router.py          HTTP routes and dependency wiring
+  schemas.py         Pydantic request and response contracts
+  service.py         business rules
+  repository.py      persistence, behind a protocol
+  models.py          SQLAlchemy models
+  dependencies.py    FastAPI Depends providers for this module
 ```
 
 A module only gets the files it needs. A module with no tables of its own has no
@@ -204,6 +204,12 @@ Does not belong here:
 Services receive their dependencies through the constructor: repository protocols,
 integration protocols, a clock where time matters, and plain configuration values.
 This is what makes hand-written fakes in unit tests possible.
+
+Deferred cleanup, recorded so the gap is explicit: the auth service still
+returns the ORM `User` model (there is no `UserResult` DTO yet, unlike
+`AreaResult`), services construct ORM models for persistence, database error
+translation sits in the service rather than below it, and `core/pagination.py`
+still imports FastAPI query types instead of being framework-free.
 
 ### Repository layer
 
@@ -334,21 +340,26 @@ architecture change and updates this document in the same PR.
 3. **CORS.** Allowlist of known frontend origins from settings. Never a wildcard
    origin combined with credentials. Preflight requests are answered here and do
    not reach routers or rate limiting.
-4. **Body size limit.** JSON bodies are capped (1 MB by default, from settings).
-   Oversized bodies are rejected before parsing, so a large payload cannot consume
-   memory in validation. File upload endpoints, when they exist, have their own
-   separate limits and do not use the JSON path.
-5. **Request logging.** One structured log line per request on completion: method,
+4. **Request logging.** One structured log line per request on completion: method,
    path, status, duration, request ID, and authenticated user ID when present.
    `Authorization` and `Cookie` headers are never logged. Query strings are logged
    only after redacting known sensitive parameter names.
-6. **Rate limiting.** Per-IP limits for unauthenticated traffic and per-user limits
-   for authenticated traffic, with stricter buckets for auth endpoints and analysis
-   submission (see API_CONVENTIONS.md for the numbers). Runs after authentication
-   context is resolvable and before routing does real work.
-7. **Routers.** The `/api/v1` business routes and the unversioned operational
+5. **Body size limit.** JSON bodies are capped (1 MB by default, from settings),
+   counted on the request stream so chunked encoding cannot bypass the cap.
+   Oversized bodies are rejected before parsing, so a large payload cannot consume
+   memory in validation. File upload endpoints, when they exist, have their own
+   separate limits and do not use the JSON path.
+6. **CSRF origin check.** Login, register, refresh, and logout reject an
+   `Origin` or `Referer` that is not on the CORS allowlist (see SECURITY.md).
+   Runs before rate limiting so a forged request cannot consume a bucket.
+7. **Rate limiting.** Separate buckets for login (per IP and per account),
+   register, and refresh, plus general per-user and per-IP buckets for the rest
+   of the API prefix (see API_CONVENTIONS.md for the numbers). The authenticated
+   bucket is chosen by verifying the access token here; the router dependency
+   still performs the authoritative authentication and user lookup.
+8. **Routers.** The `/api/v1` business routes and the unversioned operational
    routes.
-8. **Exception handlers.** Registered for `AppError`, validation failures, and
+9. **Exception handlers.** Registered for `AppError`, validation failures, and
    unhandled exceptions. This is the only place errors become HTTP responses. It
    is conceptually last: anything raised inside routing or services lands here.
 
@@ -373,8 +384,9 @@ A request to create an area, end to end:
 5. The handler calls the areas service with the validated input and the current
    user's ID. The handler contains no further logic.
 6. The service validates the geometry through the geospatial layer (valid polygon,
-   vertex and area limits), checks the user's area count limit, and asks the
-   repository to persist the area. Any rule failure raises a typed `AppError`.
+   vertex and area limits) and asks the repository to persist the area. Any
+   rule failure raises a typed `AppError`. A per-user saved-area quota is
+   deferred: no area count limit is checked today.
 7. The repository inserts the row with the geometry stored as PostGIS
    `geometry(Polygon, 4326)` and returns the stored record.
 8. The service returns the result. The router shapes it through the response schema
@@ -482,9 +494,16 @@ has passed or the condition clears.
 - Validation with Shapely before storage: geometry must be non-empty, valid
   (no self-intersection), closed rings, coordinates within longitude -180 to 180
   and latitude -90 to 90, vertex count at or below the configured maximum
-  (default 1000), and geodesic area at or below the configured maximum
-  (default 2500 square kilometres). Invalid geometry is rejected, never repaired
-  silently; a repaired polygon is a different area than the user drew.
+  (default 1000, total across all rings), and geodesic area above zero and at or
+  below the configured maximum (default 2500 square kilometres). The geometry
+  object may contain only `type` and `coordinates`; extra members, including a
+  `crs` naming another projection, are rejected. Edges crossing the antimeridian
+  (a longitude jump over 180 degrees) are rejected because a single stored
+  Polygon cannot represent the split geometry. Rings are oriented before area
+  calculation and storage (exterior counter-clockwise, holes clockwise) so hole
+  area subtracts regardless of input winding. Invalid geometry is otherwise
+  rejected, never repaired silently; a repaired polygon is a different area than
+  the user drew.
 - Storage: PostGIS `geometry(Polygon, 4326)` with a GiST index. Area and cell
   geometry columns always carry SRID 4326. A geometry without an SRID is a bug.
 - Grid generation and distance work happen in a projected CRS, because metres do
@@ -644,7 +663,9 @@ or deletes them.
   Relying on database defaults is not allowed because the intent must be readable
   in the migration.
 - Indexes: GiST on every geometry column, btree on foreign keys and on
-  `(owner_id, created_at)` for user-owned lists, unique index for alert
+  `(owner_id, created_at)` for user-owned lists (deferred for areas, which
+  currently index `owner_id` only; the composite lands with the per-user
+  area quota), unique index for alert
   deduplication, unique index on `(owner_id, idempotency_key)` for analyses where
   the key is present. A new query pattern on a growing table ships with its index
   in the same PR.
@@ -668,8 +689,9 @@ or deletes them.
   scattered through the code. The composition root reads settings and wires
   accordingly.
 - Tests run against a separate test database with migrations applied. Test
-  configuration must never be able to point at production data; the test settings
-  refuse a database URL that does not contain a test marker.
+  configuration must never be able to point at production data; the test
+  settings and the integration fixtures refuse a database whose name does
+  not end in `_test`.
 
 ## Architecture checklist for a PR
 

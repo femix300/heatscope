@@ -12,7 +12,8 @@ contract live in ARCHITECTURE.md.
   `/readyz`) are unversioned and do not use the response envelope.
 - All request and response bodies are JSON, except file downloads from export
   endpoints. `Content-Type: application/json` is required on requests with a body;
-  anything else is rejected with 400.
+  anything else is rejected with 415 `UNSUPPORTED_MEDIA_TYPE`. Endpoints with
+  no request body (refresh, logout, reads, deletes) do not require the header.
 - JSON field names are camelCase. Python code stays snake_case; Pydantic aliases
   perform the translation in one place. Query parameters are camelCase too
   (`pageSize` is not used; see pagination for the exact names).
@@ -82,12 +83,15 @@ justification in the PR and an entry in this list.
 | POST | Create a resource or submit a job | 201, or 202 for async jobs | 202 means accepted for processing, not finished. |
 | PATCH | Partial update | 200 | Only supplied fields change. Absent field means unchanged; explicit null means clear, where the field allows it. |
 | PUT | Full replacement | 200 | Not used in v1. Do not add PUT endpoints without updating this table. |
-| DELETE | Delete a resource | 204 | No response body. Deleting an already-deleted resource returns 404, not 204. |
+| DELETE | Delete a resource | 200 | Confirmation message in the envelope. Deleting an already-deleted resource returns 404. |
 
 Status code discipline:
 
 - 200 for successful reads and updates. 201 only when a new resource was created,
   with the created resource in `data` and a `Location` header pointing at it.
+  Registration is the exception: it issues no token and there is no user URL a
+  new account can dereference (`/auth/me` needs a token), so it returns the
+  created user in `data` with no `Location` header.
 - 202 only for accepted asynchronous work, with the job representation in `data`.
 - 400 for validation failures and malformed requests.
 - 401 when credentials are missing, expired, or invalid. The client should
@@ -196,7 +200,9 @@ Envelope rules:
 
 - `meta.requestId` matches the `X-Request-Id` response header and the request ID in
   the server logs. A user reporting an error can quote it and the exact request can
-  be found.
+  be found. One exception, deferred: an unhandled-exception 500 carries the
+  request ID in the envelope but not yet in the `X-Request-Id` header, and
+  lacks the security, CORS, and rate-limit headers other responses carry.
 - `meta.timestamp` is when the response was produced, in UTC.
 - `meta.pagination` appears on list responses only.
 - `error.code` is a stable machine-readable value from the catalogue below. Clients
@@ -222,16 +228,17 @@ no longer needed is deprecated in this table and removed only in a new API versi
 | Code | HTTP | When to use it |
 | --- | --- | --- |
 | `VALIDATION_ERROR` | 400 | Request body, query, or path parameters fail schema validation. Always carries field details. |
-| `INVALID_GEOMETRY` | 400 | GeoJSON parses but the geometry is unusable: wrong type, self-intersecting, empty, out-of-range coordinates, or over vertex/area limits. |
+| `INVALID_GEOMETRY` | 400 | GeoJSON parses but the geometry is unusable: wrong type, self-intersecting, empty, zero-area, out-of-range coordinates, extra geometry members (including `crs`), an antimeridian-crossing edge, or over vertex/area limits. |
 | `INVALID_DATE_RANGE` | 400 | End date before start date, range longer than 92 days, or dates outside the provider's available history. |
 | `UNAUTHORIZED` | 401 | No credentials, expired access token, invalid signature, or revoked API key. |
 | `INVALID_CREDENTIALS` | 401 | Login failed. Deliberately does not say whether the email or the password was wrong. |
 | `FORBIDDEN` | 403 | Authenticated caller lacks the required role for an admin or restricted endpoint. Not used for other users' resources; those return `NOT_FOUND`. |
 | `NOT_FOUND` | 404 | Resource does not exist, or exists but belongs to another user. |
+| `METHOD_NOT_ALLOWED` | 405 | The path exists but not for this method. Response carries an `Allow` header listing the permitted methods. |
 | `CONFLICT` | 409 | Unique constraint violation, such as registering with an email that already has an account. |
 | `IDEMPOTENCY_CONFLICT` | 409 | Idempotency key was already used with a different request payload. |
 | `INVALID_STATE` | 409 | Operation not allowed in the resource's current state, such as retrying a running analysis or editing a rule that is being evaluated. |
-| `LIMIT_EXCEEDED` | 409 | A per-user quota is reached, such as maximum saved areas or active monitoring rules. The message names the limit. |
+| `LIMIT_EXCEEDED` | 409 | A per-user quota is reached, such as maximum saved areas or active monitoring rules. The message names the limit. Reserved: no per-user quota is enforced yet (saved areas included), so nothing returns this today. |
 | `PAYLOAD_TOO_LARGE` | 413 | Body exceeds the configured size limit. |
 | `UNSUPPORTED_MEDIA_TYPE` | 415 | Content type is not `application/json` on an endpoint that requires it. |
 | `RATE_LIMITED` | 429 | Rate limit bucket exhausted. Response carries `Retry-After`. |
@@ -247,7 +254,10 @@ Mapping rules:
   field details. Raw Pydantic error output is never returned as-is; its shape is
   an implementation detail.
 - Database integrity errors are translated to `CONFLICT` or `LIMIT_EXCEEDED` as
-  appropriate. SQL error text never reaches the client.
+  appropriate. SQL error text never reaches the client. An integrity error that
+  escapes service-level translation is logged with its traceback and returned as
+  `CONFLICT` by a central handler, since the request already passed validation
+  and what failed is its fit with stored state and constraints.
 
 ## Validation rules
 
@@ -268,14 +278,24 @@ Mapping rules:
   in the schema where they only need request data, and in the service where they
   need stored state. Either way the error names the fields involved.
 - Geometry validation follows ARCHITECTURE.md: Polygon only, longitude-first,
-  valid and non-empty, vertex and area limits. Failures use `INVALID_GEOMETRY`,
-  not the generic `VALIDATION_ERROR`, so clients can give map-specific feedback.
+  valid and non-empty with non-zero area, only `type` and `coordinates` members
+  (a `crs` member is rejected, not reinterpreted), no antimeridian-crossing
+  edges, and the vertex limit (1,000 total across all rings by default) and area
+  limit. Ring orientation is normalised before storage and in responses.
+  Failures use `INVALID_GEOMETRY`, not the generic `VALIDATION_ERROR`, so
+  clients can give map-specific feedback.
 - Validation error details use the JSON field name the client sent (camelCase),
-  not the internal Python name.
+  not the internal Python name. The location segment is not part of the name:
+  a bad `page` query parameter is field `page`, not `query.page`, and malformed
+  JSON is field `body`. Issue messages are normalised wording, never raw
+  Pydantic output. Request fields are camelCase only; the snake_case spelling
+  is an unknown field.
+- Every 401 response carries `WWW-Authenticate: Bearer`.
 
 ## Pagination, sorting, and filtering
 
-- List endpoints accept `page` (default 1, minimum 1) and `limit` (default 20,
+- List endpoints accept `page` (default 1, minimum 1, maximum 1,000,000, so the
+  computed offset cannot overflow) and `limit` (default 20,
   minimum 1, maximum 100). Values outside the range are a 400, not silently clamped,
   so client bugs surface immediately.
 - Pagination metadata always reports `page`, `limit`, `total`, and `totalPages`.
@@ -304,8 +324,14 @@ Mapping rules:
 - Refresh tokens travel only in an HttpOnly, Secure (in production), SameSite=Lax
   cookie scoped to the auth path. `POST /auth/refresh` reads the cookie, rotates
   the refresh token, and returns a new access token. `POST /auth/logout` revokes
-  the refresh token server-side and clears the cookie. Refresh tokens are never
+  the refresh token server-side, clears the cookie, and returns 200 with a
+  confirmation message in the envelope (idempotent: unknown cookies get the
+  same response). Refresh tokens are never
   returned in a response body and never accepted from a header or query parameter.
+- `POST /auth/login`, `/auth/register`, `/auth/refresh`, and `/auth/logout`
+  reject a browser `Origin` (or `Referer`, when `Origin` is absent) that is not
+  on the CORS allowlist with 403 `FORBIDDEN`. Requests with neither header,
+  which means non-browser clients, are allowed.
 - API keys, when enabled, are sent as `X-API-Key: <key>`. A request carries either a
   bearer token or an API key, not both; sending both is a 400. API keys are shown
   in full exactly once at creation and stored hashed.
@@ -348,14 +374,22 @@ configurable in settings:
 
 | Bucket | Limit | Applies to |
 | --- | --- | --- |
-| Auth | 10 requests per minute per IP | `POST /auth/login`, `POST /auth/register` |
-| Analysis submission | 20 requests per hour per user | `POST /api/v1/analyses` |
-| General authenticated | 300 requests per minute per user | All other `/api/v1` endpoints |
-| General unauthenticated | 60 requests per minute per IP | Public endpoints |
+| Login per IP | 10 requests per minute per IP | `POST /auth/login` |
+| Login per account | 5 requests per 15 minutes per account | `POST /auth/login` |
+| Register | 10 requests per hour per IP | `POST /auth/register` |
+| Refresh | 30 requests per hour per presented refresh token | `POST /auth/refresh` |
+| Analysis submission | 20 requests per hour per user | `POST /api/v1/analyses` (deferred until the endpoint exists) |
+| General authenticated | 300 requests per minute per user | All other `/api/v1` endpoints with a valid access token |
+| General unauthenticated | 60 requests per minute per IP | All other `/api/v1` endpoints without one; refresh and logout also count here |
+| API key traffic | 120 requests per minute per key | Deferred until API keys exist |
 
 - Exceeding a limit returns 429 with code `RATE_LIMITED` and a `Retry-After`
   header. Responses include `X-RateLimit-Limit` and `X-RateLimit-Remaining` on
-  limited endpoints so clients can back off before being rejected.
+  limited endpoints, for the most specific bucket that applied, so clients can
+  back off before being rejected. All three headers are exposed through CORS.
+- Windows are fixed, not sliding: a burst straddling a window boundary can
+  briefly reach twice the limit. Accepted for v1; a sliding window is
+  deferred.
 - Rate limiting is abuse protection, not a pricing mechanism. Limits are set high
   enough that normal dashboard use never reaches them; hitting one indicates a
   client bug or abuse, and the logs should make which one obvious.
@@ -481,6 +515,14 @@ contract, not an afterthought. Every endpoint declares:
   public.
 - Units and coordinate order on every field where they apply: degrees Celsius,
   metres, longitude-first GeoJSON.
+
+Validation failures are documented and returned as 400 `VALIDATION_ERROR`;
+the schema never advertises FastAPI's default 422, which this API does not
+return. Authenticated endpoints declare the Bearer security scheme. Refresh
+and logout are cookie-authenticated instead: the cookie name is configurable
+in settings (default `heatscope_refresh`), so they document the cookie in
+their descriptions rather than declaring a static cookie scheme that could
+name the wrong cookie.
 
 The Angular client's API types are generated from this specification. Hand-written
 duplicates of envelope, error, or resource types in the frontend are a defect.
