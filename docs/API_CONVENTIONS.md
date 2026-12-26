@@ -83,7 +83,7 @@ justification in the PR and an entry in this list.
 | POST | Create a resource or submit a job | 201, or 202 for async jobs | 202 means accepted for processing, not finished. |
 | PATCH | Partial update | 200 | Only supplied fields change. Absent field means unchanged; explicit null means clear, where the field allows it. |
 | PUT | Full replacement | 200 | Not used in v1. Do not add PUT endpoints without updating this table. |
-| DELETE | Delete a resource | 204 | No response body. Deleting an already-deleted resource returns 404, not 204. |
+| DELETE | Delete a resource | 200 | Confirmation message in the envelope. Deleting an already-deleted resource returns 404. |
 
 Status code discipline:
 

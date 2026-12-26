@@ -63,7 +63,8 @@ async def test_area_crud_round_trip(api_client: AsyncClient) -> None:
     assert updated.json()["data"]["name"] == "Ikeja renamed"
 
     deleted = await api_client.delete(f"/api/v1/areas/{created['id']}", headers=headers)
-    assert deleted.status_code == 204
+    assert deleted.status_code == 200
+    assert deleted.json()["data"]["message"] == "Area deleted successfully."
     missing = await api_client.get(f"/api/v1/areas/{created['id']}", headers=headers)
     assert missing.status_code == 404
     deleted_again = await api_client.delete(f"/api/v1/areas/{created['id']}", headers=headers)

@@ -118,3 +118,13 @@ class AreaResponse(CamelModel):
     ]
     created_at: Annotated[UtcDatetime, Field(examples=["2026-12-24T18:30:00Z"])]
     updated_at: Annotated[UtcDatetime, Field(examples=["2026-12-24T18:30:00Z"])]
+
+
+class AreaDeleteResponse(CamelModel):
+    message: Annotated[
+        str,
+        Field(
+            description="Confirmation the area was deleted.",
+            examples=["Area deleted successfully."],
+        ),
+    ]

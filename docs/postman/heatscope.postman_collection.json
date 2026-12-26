@@ -1102,7 +1102,7 @@
                 "{{areaId}}"
               ]
             },
-            "description": "Deletes the captured area. Returns 204 with no body.",
+            "description": "Deletes the captured area. Returns 200 with a confirmation message in the envelope.",
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -1120,7 +1120,15 @@
               "listen": "test",
               "script": {
                 "exec": [
-                  "pm.test(\"Status is 204\", function () { pm.response.to.have.status(204); });",
+                  "pm.test(\"Status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Envelope is a success with meta\", function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.success).to.eql(true);",
+                  "    pm.expect(body.meta.requestId).to.be.a(\"string\").and.not.empty;",
+                  "});",
+                  "pm.test(\"Delete confirmation message\", function () {",
+                  "    pm.expect(pm.response.json().data.message).to.eql(\"Area deleted successfully.\");",
+                  "});",
                   "console.log(\"Area deleted:\", pm.collectionVariables.get(\"areaId\"));"
                 ],
                 "type": "text/javascript"

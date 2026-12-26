@@ -1,7 +1,7 @@
 import uuid
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Path, Query, Response
+from fastapi import APIRouter, Depends, Path, Query
 from fastapi.responses import JSONResponse
 
 from app.core.dependencies import require_json_content_type
@@ -18,7 +18,13 @@ from app.core.envelope import (
 )
 from app.core.pagination import PaginationParams, get_pagination_params, pagination_meta
 from app.modules.areas.dependencies import AreaServiceDep
-from app.modules.areas.schemas import AreaCreate, AreaResponse, AreaSort, AreaUpdate
+from app.modules.areas.schemas import (
+    AreaCreate,
+    AreaDeleteResponse,
+    AreaResponse,
+    AreaSort,
+    AreaUpdate,
+)
 from app.modules.areas.service import AreaResult
 from app.modules.auth.dependencies import CurrentUser, SettingsDep
 
@@ -198,11 +204,17 @@ async def update_area(
 
 @router.delete(
     "/{areaId}",
-    status_code=204,
     summary="Delete an area",
-    description="Deleting an already-deleted area returns 404, not 204.",
+    description=(
+        "Deletes the area and returns a confirmation message. Deleting an "
+        "already-deleted area returns 404."
+    ),
+    response_model=Envelope[AreaDeleteResponse],
     responses={
-        204: {"description": "Area deleted. No body."},
+        200: {
+            "model": Envelope[AreaDeleteResponse],
+            "description": "Area deleted; confirmation message returned.",
+        },
         400: validation_response("VALIDATION_ERROR: areaId is not a valid UUID."),
         401: unauthorized_response(_UNAUTHORIZED),
         404: error_response(_NOT_FOUND),
@@ -214,6 +226,10 @@ async def delete_area(
     area_id: AreaIdPath,
     service: AreaServiceDep,
     current_user: CurrentUser,
-) -> Response:
+) -> JSONResponse:
     await service.delete_area(current_user.id, area_id)
-    return Response(status_code=204)
+    return JSONResponse(
+        content=success_envelope(
+            AreaDeleteResponse(message="Area deleted successfully.").model_dump(by_alias=True)
+        )
+    )
