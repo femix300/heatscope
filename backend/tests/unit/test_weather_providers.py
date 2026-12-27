@@ -1,4 +1,4 @@
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 import httpx
 import pytest
@@ -29,17 +29,24 @@ def synthetic(seed: int = 42, version: int = 1) -> SyntheticWeatherProvider:
     return SyntheticWeatherProvider(seed=seed, version=version, clock=fixed_clock)
 
 
-def archive_payload(temperatures: list[float]) -> dict[str, object]:
+def archive_payload(temperatures: list[float], *, days: int = 3) -> dict[str, object]:
+    # Full hourly series for the requested window; the pattern repeats so
+    # mean/min/max stay the values the test named.
+    hours = days * 24
+    start = datetime(2026, 12, 1, tzinfo=UTC)
     return {
+        "hourly_units": {"time": "iso8601", "temperature_2m": "\u00b0C"},
         "hourly": {
-            "time": [f"2026-12-01T{hour:02d}:00" for hour in range(len(temperatures))],
-            "temperature_2m": temperatures,
-        }
+            "time": [
+                (start + timedelta(hours=hour)).strftime("%Y-%m-%dT%H:%M") for hour in range(hours)
+            ],
+            "temperature_2m": [temperatures[hour % len(temperatures)] for hour in range(hours)],
+        },
     }
 
 
 def open_meteo(
-    handler: httpx.MockTransport | object,
+    handler: httpx.MockTransport,
     *,
     max_retries: int = 3,
     sleeps: list[float] | None = None,
@@ -48,12 +55,11 @@ def open_meteo(
         if sleeps is not None:
             sleeps.append(seconds)
 
-    transport = handler if isinstance(handler, httpx.MockTransport) else None
     return OpenMeteoProvider(
         base_url="https://archive-api.open-meteo.com",
         timeout_seconds=5,
         max_retries=max_retries,
-        transport=transport,
+        transport=handler,
         clock=fixed_clock,
         sleep=record_sleep,
     )
@@ -114,6 +120,10 @@ async def test_open_meteo_normalises_and_labels_real() -> None:
     assert len(seen) == 1
     params = seen[0].url.params
     assert params["hourly"] == "temperature_2m"
+    assert params["temperature_unit"] == "celsius"
+    assert params["models"] == "era5"
+    assert params["latitude"] == "6.452500"
+    assert params["longitude"] == "3.392500"
     assert params["timezone"] == "UTC"
     assert params["start_date"] == "2026-12-01"
     assert params["end_date"] == "2026-12-03"
@@ -179,7 +189,10 @@ async def test_open_meteo_incomplete_observations_are_rejected() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
             200,
-            json={"hourly": {"time": ["2026-12-01T00:00"], "temperature_2m": [None]}},
+            json={
+                "hourly_units": {"temperature_2m": "\u00b0C"},
+                "hourly": {"time": ["2026-12-01T00:00"], "temperature_2m": [None]},
+            },
         )
 
     with pytest.raises(ProviderUnavailableError):

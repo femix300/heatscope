@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import math
+from datetime import UTC, date, datetime, timedelta
 from collections.abc import Awaitable, Callable
 
 import httpx
@@ -65,6 +66,8 @@ class OpenMeteoProvider:
             "start_date": request.start_date.isoformat(),
             "end_date": request.end_date.isoformat(),
             "hourly": "temperature_2m",
+            "temperature_unit": "celsius",
+            "models": "era5",
             "timezone": "UTC",
         }
         last_error: Exception | None = None
@@ -100,38 +103,60 @@ class OpenMeteoProvider:
                     raise ProviderUnavailableError(
                         f"Open-Meteo rejected the request with HTTP {response.status_code}."
                     )
-                return self._parse_summary(response)
+                return self._parse_summary(response, request.start_date, request.end_date)
         raise ProviderUnavailableError("Open-Meteo is unavailable after retries.") from last_error
 
     @staticmethod
-    def _parse_summary(response: httpx.Response) -> TemperatureSummary:
+    def _parse_summary(
+        response: httpx.Response, start_date: date, end_date: date
+    ) -> TemperatureSummary:
         try:
             payload = response.json()
             hourly = payload["hourly"]
+            units = payload["hourly_units"]["temperature_2m"]
             times = hourly["time"]
             temperatures = hourly["temperature_2m"]
         except (ValueError, KeyError, TypeError) as error:
             raise ProviderUnavailableError(
                 "Open-Meteo returned an unexpected response shape."
             ) from error
+        # Provenance claims the full requested range in Celsius, so a
+        # partial, shifted, or differently-unit-ed series must fail rather
+        # than be summarised as if it were complete.
+        expected_hours = ((end_date - start_date).days + 1) * 24
         if (
-            not isinstance(times, list)
+            units != "\u00b0C"
+            or not isinstance(times, list)
             or not isinstance(temperatures, list)
-            or len(times) != len(temperatures)
-            or not temperatures
+            or len(times) != expected_hours
+            or len(temperatures) != expected_hours
         ):
-            raise ProviderUnavailableError("Open-Meteo returned no temperature observations.")
+            raise ProviderUnavailableError(
+                "Open-Meteo returned incomplete temperature observations."
+            )
+        window_start = datetime(start_date.year, start_date.month, start_date.day, tzinfo=UTC)
         values: list[float] = []
-        for value in temperatures:
-            if (
-                not isinstance(value, int | float)
-                or isinstance(value, bool)
-                or not math.isfinite(value)
-            ):
+        for index, (stamp, value) in enumerate(zip(times, temperatures, strict=True)):
+            expected_stamp = (window_start + timedelta(hours=index)).strftime("%Y-%m-%dT%H:%M")
+            if stamp != expected_stamp:
+                raise ProviderUnavailableError(
+                    "Open-Meteo returned observations outside the requested window."
+                )
+            if isinstance(value, bool) or not isinstance(value, int | float):
                 raise ProviderUnavailableError(
                     "Open-Meteo returned incomplete temperature observations."
                 )
-            values.append(float(value))
+            try:
+                number = float(value)
+            except OverflowError as error:
+                raise ProviderUnavailableError(
+                    "Open-Meteo returned implausible temperature observations."
+                ) from error
+            if not math.isfinite(number) or not -100.0 <= number <= 70.0:
+                raise ProviderUnavailableError(
+                    "Open-Meteo returned implausible temperature observations."
+                )
+            values.append(number)
         return summarize(values)
 
     async def fetch_cell_temperatures(self, request: WeatherRequest) -> tuple[CellTemperature, ...]:
