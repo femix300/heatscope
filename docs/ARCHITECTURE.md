@@ -64,6 +64,7 @@ heatscope/
           open_meteo.py        OpenMeteoProvider
           synthetic.py         SyntheticWeatherProvider
           hybrid.py            HybridWeatherProvider
+          factory.py           builds the configured provider
         storage/
           provider.py          StorageProvider protocol
           local.py             LocalStorageProvider
