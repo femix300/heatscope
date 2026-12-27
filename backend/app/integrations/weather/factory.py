@@ -1,3 +1,5 @@
+from typing import assert_never
+
 import httpx
 
 from app.core.config import Settings, WeatherProviderName
@@ -30,11 +32,11 @@ def build_weather_provider(
     )
     if settings.weather_provider is WeatherProviderName.OPEN_METEO:
         return real
-    return HybridWeatherProvider(
-        real=real,
-        synthetic=synthetic,
-        synthetic_seed=settings.synthetic_data_seed,
-        synthetic_version=settings.synthetic_data_version,
-        max_days=settings.analysis_max_date_range_days,
-        max_cells=settings.analysis_max_grid_cells,
-    )
+    if settings.weather_provider is WeatherProviderName.HYBRID:
+        return HybridWeatherProvider(
+            real=real,
+            synthetic=synthetic,
+            max_days=settings.analysis_max_date_range_days,
+            max_cells=settings.analysis_max_grid_cells,
+        )
+    assert_never(settings.weather_provider)

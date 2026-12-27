@@ -203,8 +203,6 @@ def hybrid(handler: httpx.MockTransport) -> HybridWeatherProvider:
     return HybridWeatherProvider(
         real=open_meteo(handler),
         synthetic=synthetic(),
-        synthetic_seed=42,
-        synthetic_version=1,
         clock=fixed_clock,
     )
 

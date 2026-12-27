@@ -41,6 +41,14 @@ class SyntheticWeatherProvider:
         self._clock = clock
 
     @property
+    def seed(self) -> int:
+        return self._seed
+
+    @property
+    def version(self) -> int:
+        return self._version
+
+    @property
     def dataset(self) -> str:
         return f"heatscope-synthetic-v{self._version}"
 
@@ -52,8 +60,10 @@ class SyntheticWeatherProvider:
             * math.sin(math.radians(cell.longitude) * 40 + self._seed % 7)
             * math.cos(math.radians(cell.latitude) * 40)
         )
+        longitude = cell.longitude if cell.longitude != 0 else 0.0
+        latitude = cell.latitude if cell.latitude != 0 else 0.0
         digest = hashlib.sha256(
-            f"{self._seed}:{self._version}:{cell.longitude:.6f}:{cell.latitude:.6f}".encode()
+            f"{self._seed}:{self._version}:{longitude:.6f}:{latitude:.6f}".encode()
         ).digest()
         jitter = (int.from_bytes(digest[:4], "big") / 2**32 - 0.5) * 1.5
         return round(max(-3.0, min(3.0, smooth + jitter)), 4)
@@ -68,9 +78,13 @@ class SyntheticWeatherProvider:
         solar_offset_hours = longitude / 15.0
         while current < finish:
             day_of_year = current.timetuple().tm_yday
-            seasonal = 2.5 * math.sin(2 * math.pi * (day_of_year - 100) / 365.25)
-            if latitude < 0:
-                seasonal = -seasonal
+            # Amplitude scales with latitude so the seasonal term is
+            # continuous across the equator instead of flipping sign there.
+            seasonal = (
+                2.5
+                * math.sin(math.radians(latitude))
+                * math.sin(2 * math.pi * (day_of_year - 100) / 365.25)
+            )
             local_hour = (current.hour + solar_offset_hours) % 24
             diurnal = 4.0 * math.sin(2 * math.pi * (local_hour - 9) / 24)
             latitude_effect = -0.12 * abs(latitude)

@@ -1,5 +1,6 @@
 from dataclasses import replace
 
+from app.core.errors import ProviderUnavailableError
 from app.integrations.weather.open_meteo import OpenMeteoProvider
 from app.integrations.weather.provider import (
     CellTemperature,
@@ -26,16 +27,12 @@ class HybridWeatherProvider:
         *,
         real: OpenMeteoProvider,
         synthetic: SyntheticWeatherProvider,
-        synthetic_seed: int,
-        synthetic_version: int,
         max_days: int = 92,
         max_cells: int = 10_000,
         clock: Clock = utc_now,
     ) -> None:
         self._real = real
         self._synthetic = synthetic
-        self._synthetic_seed = synthetic_seed
-        self._synthetic_version = synthetic_version
         self._max_days = max_days
         self._max_cells = max_cells
         self._clock = clock
@@ -44,6 +41,10 @@ class HybridWeatherProvider:
         validate_request(request, max_days=self._max_days, max_cells=self._max_cells)
         baseline = await self._real.fetch_cell_temperatures(request)
         cells_by_index = {cell.index: cell for cell in request.cells}
+        if {cell.cell_index for cell in baseline} != set(cells_by_index) or len(baseline) != len(
+            request.cells
+        ):
+            raise ProviderUnavailableError("Real provider returned an incomplete set of cells.")
         results: list[CellTemperature] = []
         for cell_temperature in baseline:
             cell = cells_by_index[cell_temperature.cell_index]
@@ -55,8 +56,8 @@ class HybridWeatherProvider:
                 dataset=(f"{cell_temperature.provenance.dataset} + {self._synthetic.dataset}"),
                 retrieved_at=self._clock(),
                 contains_synthetic=True,
-                synthetic_seed=self._synthetic_seed,
-                synthetic_version=self._synthetic_version,
+                synthetic_seed=self._synthetic.seed,
+                synthetic_version=self._synthetic.version,
             )
             results.append(
                 replace(
