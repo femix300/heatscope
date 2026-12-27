@@ -5,6 +5,7 @@ from typing import Any
 from pyproj import Transformer
 from shapely import get_coordinates, set_coordinates
 from shapely.geometry import Polygon, box, mapping
+from shapely.ops import orient
 
 from app.core.errors import InvalidGeometryError, LimitExceededError
 
@@ -27,8 +28,16 @@ def _transform(geometry: Any, transformer: Transformer) -> Any:
 
 
 def utm_epsg_for(longitude: float, latitude: float) -> int:
-    zone = int((longitude + 180) // 6) + 1
-    return (32600 if latitude >= 0 else 32700) + zone
+    if not math.isfinite(longitude) or not math.isfinite(latitude):
+        raise InvalidGeometryError("Coordinates must be finite to choose a UTM zone.")
+    if not -180 <= longitude <= 180 or not -90 <= latitude <= 90:
+        raise InvalidGeometryError("Coordinates outside longitude/latitude range.")
+    # Northern EPSG for both hemispheres: the southern false northing is not
+    # divisible by every resolution, which would shift grid alignment for
+    # polygons straddling the equator. Transverse Mercator handles negative
+    # northings fine at city scale.
+    zone = min(60, int((longitude + 180) // 6) + 1)
+    return 32600 + zone
 
 
 def _round_geometry(geometry: dict[str, Any]) -> dict[str, Any]:
@@ -58,6 +67,8 @@ def generate_grid(
     Metres do not exist in degrees, so generation happens projected; only
     the returned GeoJSON and centres are longitude/latitude.
     """
+    if isinstance(resolution_meters, bool) or not isinstance(resolution_meters, int):
+        raise LimitExceededError("Resolution must be a whole number of metres.")
     if not min_resolution_meters <= resolution_meters <= max_resolution_meters:
         raise LimitExceededError(
             f"Resolution {resolution_meters} m is outside the supported "
@@ -75,6 +86,10 @@ def generate_grid(
         raise InvalidGeometryError("Polygon could not be projected for grid generation.")
 
     min_x, min_y, max_x, max_y = projected.bounds
+    # Area alone permits a continent-wide strip where UTM distortion makes
+    # cells far from the central meridian nothing like the stated size.
+    if max_x - min_x > 100_000 or max_y - min_y > 100_000:
+        raise LimitExceededError("Polygon extent exceeds 100 km; split it into smaller areas.")
     # Align to resolution multiples so the same polygon grids identically
     # regardless of floating-point noise in the projection.
     start_x = math.floor(min_x / resolution_meters) * resolution_meters
@@ -105,16 +120,22 @@ def generate_grid(
                 continue
             if clipped.geom_type not in {"Polygon", "MultiPolygon"}:
                 continue
+            # The centre is the weather sample point, so it must lie inside
+            # the clipped cell; a concave clip's centroid can fall outside.
             centre_projected = (
-                square.centroid if projected.contains(square.centroid) else clipped.centroid
+                square.centroid
+                if clipped.contains(square.centroid)
+                else clipped.representative_point()
             )
             centre_lon, centre_lat = to_wgs84.transform(centre_projected.x, centre_projected.y)
-            geometry_wgs84 = _transform(clipped, to_wgs84)
+            geometry_wgs84 = orient(_transform(clipped, to_wgs84), sign=1.0)
             cells.append(
                 GridCell(
                     index=len(cells),
-                    row=row,
-                    column=column,
+                    # Absolute UTM indices, stable if the polygon is edited;
+                    # row increases northward.
+                    row=round(cell_min_y / resolution_meters),
+                    column=round(cell_min_x / resolution_meters),
                     center_longitude=round(centre_lon, 7),
                     center_latitude=round(centre_lat, 7),
                     geometry=_round_geometry(mapping(geometry_wgs84)),

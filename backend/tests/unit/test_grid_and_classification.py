@@ -66,7 +66,10 @@ def test_grid_clips_cells_to_polygon_with_hole() -> None:
 
 def test_utm_zone_selection() -> None:
     assert utm_epsg_for(3.39, 6.45) == 32631
-    assert utm_epsg_for(3.39, -6.45) == 32731
+    # Northern EPSG both hemispheres, so equator-straddling grids align.
+    assert utm_epsg_for(3.39, -6.45) == 32631
+    assert utm_epsg_for(180.0, 0.0) == 32660
+    assert utm_epsg_for(-180.0, 0.0) == 32601
     assert utm_epsg_for(-0.12, 51.5) == 32630
 
 
