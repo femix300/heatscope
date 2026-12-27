@@ -3,8 +3,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from pyproj import Transformer
+from shapely import get_coordinates, set_coordinates
 from shapely.geometry import Polygon, box, mapping
-from shapely.ops import transform
 
 from app.core.errors import InvalidGeometryError, LimitExceededError
 
@@ -18,6 +18,12 @@ class GridCell:
     center_latitude: float
     geometry: dict[str, Any]
     area_km2: float
+
+
+def _transform(geometry: Any, transformer: Transformer) -> Any:
+    coordinates = get_coordinates(geometry)
+    x_values, y_values = transformer.transform(coordinates[:, 0], coordinates[:, 1])
+    return set_coordinates(geometry, list(zip(x_values, y_values, strict=True)))
 
 
 def utm_epsg_for(longitude: float, latitude: float) -> int:
@@ -64,7 +70,7 @@ def generate_grid(
     epsg = utm_epsg_for(centroid.x, centroid.y)
     to_projected = Transformer.from_crs("EPSG:4326", f"EPSG:{epsg}", always_xy=True)
     to_wgs84 = Transformer.from_crs(f"EPSG:{epsg}", "EPSG:4326", always_xy=True)
-    projected = transform(to_projected.transform, polygon)
+    projected = _transform(polygon, to_projected)
     if not isinstance(projected, Polygon) or projected.is_empty:
         raise InvalidGeometryError("Polygon could not be projected for grid generation.")
 
@@ -103,7 +109,7 @@ def generate_grid(
                 square.centroid if projected.contains(square.centroid) else clipped.centroid
             )
             centre_lon, centre_lat = to_wgs84.transform(centre_projected.x, centre_projected.y)
-            geometry_wgs84 = transform(to_wgs84.transform, clipped)
+            geometry_wgs84 = _transform(clipped, to_wgs84)
             cells.append(
                 GridCell(
                     index=len(cells),
