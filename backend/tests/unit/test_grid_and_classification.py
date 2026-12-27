@@ -101,3 +101,47 @@ def test_thresholds_must_be_strictly_increasing() -> None:
         HeatThresholds(moderate_celsius=33.0, high_celsius=33.0, very_high_celsius=36.0)
     with pytest.raises(ValidationAppError):
         classify_temperature(float("nan"), THRESHOLDS)
+
+
+def test_grid_centres_stay_inside_cells_with_centred_hole() -> None:
+    from shapely.geometry import Point, shape
+
+    donut = validate_polygon(
+        {
+            "type": "Polygon",
+            "coordinates": [
+                [[3.38, 6.44], [3.40, 6.44], [3.40, 6.46], [3.38, 6.46], [3.38, 6.44]],
+                [[3.388, 6.448], [3.392, 6.448], [3.392, 6.452], [3.388, 6.452], [3.388, 6.448]],
+            ],
+        },
+        max_vertices=1000,
+        max_area_km2=2500,
+    ).polygon
+    for cell in generate_grid(donut, 500):
+        centre = Point(cell.center_longitude, cell.center_latitude)
+        assert shape(cell.geometry).covers(centre)
+        assert donut.covers(centre)
+
+
+def test_grid_output_rings_are_counterclockwise() -> None:
+    from shapely.geometry import shape
+    from shapely.ops import orient
+
+    for cell in generate_grid(lagos_polygon(), 500):
+        geometry = shape(cell.geometry)
+        assert geometry.equals(orient(geometry, sign=1.0))
+
+
+def test_grid_rejects_continent_wide_strip() -> None:
+    strip = validate_polygon(
+        {
+            "type": "Polygon",
+            "coordinates": [
+                [[-11.0, 6.44], [11.0, 6.44], [11.0, 6.449], [-11.0, 6.449], [-11.0, 6.44]]
+            ],
+        },
+        max_vertices=1000,
+        max_area_km2=2500,
+    ).polygon
+    with pytest.raises(LimitExceededError):
+        generate_grid(strip, 1000)

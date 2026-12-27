@@ -230,3 +230,81 @@ async def test_hybrid_fails_loudly_when_open_meteo_is_down() -> None:
     # No silent synthetic fallback: the provider error propagates.
     with pytest.raises(ProviderUnavailableError):
         await hybrid(httpx.MockTransport(handler)).fetch_cell_temperatures(REQUEST)
+
+
+async def test_synthetic_golden_values_pin_the_model() -> None:
+    # Golden values: changing the generation formula must fail here and
+    # force a deliberate synthetic_data_version bump.
+    results = await synthetic().fetch_cell_temperatures(REQUEST)
+    assert results[0].summary.mean_celsius == 28.3673
+    assert results[0].summary.min_celsius == 24.3714
+    assert results[0].summary.max_celsius == 32.3632
+    assert results[1].summary.mean_celsius == 28.3492
+    offsets = [synthetic().spatial_offset_celsius(cell) for cell in CELLS]
+    assert offsets == [0.3648, 0.3467]
+    assert all(-3.0 <= offset <= 3.0 for offset in offsets)
+
+
+async def test_synthetic_seasonal_model_is_continuous_across_equator() -> None:
+    north = WeatherRequest(
+        cells=(CellRef(index=0, longitude=3.39, latitude=0.1),),
+        start_date=date(2026, 1, 15),
+        end_date=date(2026, 1, 15),
+    )
+    south = WeatherRequest(
+        cells=(CellRef(index=0, longitude=3.39, latitude=-0.1),),
+        start_date=date(2026, 1, 15),
+        end_date=date(2026, 1, 15),
+    )
+    north_result = await synthetic().fetch_cell_temperatures(north)
+    south_result = await synthetic().fetch_cell_temperatures(south)
+    difference = abs(north_result[0].summary.mean_celsius - south_result[0].summary.mean_celsius)
+    assert difference < 0.5
+
+
+async def test_future_dates_are_rejected_as_validation_errors() -> None:
+    future = WeatherRequest(cells=CELLS, start_date=date(2027, 1, 1), end_date=date(2027, 1, 3))
+    with pytest.raises(InvalidDateRangeError):
+        await synthetic().fetch_cell_temperatures(future)
+
+
+async def test_open_meteo_partial_or_wrong_unit_series_is_rejected() -> None:
+    partial = archive_payload([30.0, 32.0, 34.0], days=1)
+
+    def partial_handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=partial)
+
+    with pytest.raises(ProviderUnavailableError):
+        await open_meteo(httpx.MockTransport(partial_handler)).fetch_cell_temperatures(REQUEST)
+
+    fahrenheit = archive_payload([86.0])
+    fahrenheit["hourly_units"] = {"temperature_2m": "\u00b0F"}
+
+    def fahrenheit_handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=fahrenheit)
+
+    with pytest.raises(ProviderUnavailableError):
+        await open_meteo(httpx.MockTransport(fahrenheit_handler)).fetch_cell_temperatures(REQUEST)
+
+
+def test_factory_selects_configured_provider_and_wires_limits() -> None:
+    from app.core.config import AppEnv, Settings, WeatherProviderName
+    from app.integrations.weather.factory import build_weather_provider
+
+    expected = {
+        WeatherProviderName.SYNTHETIC: SyntheticWeatherProvider,
+        WeatherProviderName.OPEN_METEO: OpenMeteoProvider,
+        WeatherProviderName.HYBRID: HybridWeatherProvider,
+    }
+    for name, provider_type in expected.items():
+        settings = Settings(
+            _env_file=None,
+            weather_provider=name,
+            analysis_max_date_range_days=1,
+            app_env=AppEnv.DEVELOPMENT,
+            database_url="postgresql+asyncpg://heatscope:heatscope@localhost:5432/heatscope",
+            redis_url="redis://localhost:6379/0",
+            jwt_secret_key="test-only-secret-key-with-enough-length-0123456789",
+        )
+        provider = build_weather_provider(settings)
+        assert isinstance(provider, provider_type)
