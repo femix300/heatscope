@@ -153,7 +153,8 @@ decision with a reason in the PR.
 | `ANALYSIS_MAX_AREA_KM2` | Default `2500` | `2500` | Polygon area cap, checked before enqueue. |
 | `ANALYSIS_MAX_POLYGON_VERTICES` | Default `1000` | `1000` | Vertex cap, total across all rings, checked before enqueue. |
 | `ANALYSIS_MAX_DATE_RANGE_DAYS` | Default `92` | `92` | One season. Longer ranges are a product decision, not a config tweak. |
-| `ANALYSIS_MIN_RESOLUTION_METERS` | Default `100` | `100` | Synthetic grid spacing floor. Finer grids explode cell counts. |
+| `ANALYSIS_MIN_RESOLUTION_METERS` | Default `100` | `100` | Synthetic grid spacing floor. Finer grids explode cell counts. Config can tighten canonical limits, never loosen them. |
+| `ANALYSIS_MAX_RESOLUTION_METERS` | Default `1000` | `1000` | Synthetic grid spacing ceiling. |
 | `ANALYSIS_MAX_GRID_CELLS` | Default `10000` | `10000` | Hard cap computed before processing starts. |
 | `HEAT_THRESHOLD_MODERATE_C` | Default `30` | `30` | Classification bands: low below moderate, then high, then very high. |
 | `HEAT_THRESHOLD_HIGH_C` | Default `33` | `33` | Must be greater than the moderate threshold; validated. |
@@ -165,8 +166,8 @@ decision with a reason in the PR.
 | --- | --- | --- | --- |
 | `WEATHER_PROVIDER` | Default `hybrid` | `hybrid` | One of `open_meteo`, `synthetic`, `hybrid`. Synthetic-only exists for tests and offline development. |
 | `OPEN_METEO_BASE_URL` | Default `https://archive-api.open-meteo.com` | `https://archive-api.open-meteo.com` | Historical weather API. No API key required for the free non-commercial tier; attribution is recorded in provenance. |
-| `OPEN_METEO_TIMEOUT_SECONDS` | Default `30` | `30` | External calls always have timeouts. |
-| `OPEN_METEO_MAX_RETRIES` | Default `3` | `3` | Transient failures only, exponential backoff. |
+| `OPEN_METEO_TIMEOUT_SECONDS` | Default `30` | `30` | Per-attempt timeout, capped at 60. Worst case is timeout x (retries + 1) plus backoff, inside the Celery soft limit. |
+| `OPEN_METEO_MAX_RETRIES` | Default `3` | `3` | Transient failures only, exponential backoff, capped at 5. |
 | `SYNTHETIC_DATA_SEED` | Default `42` | `42` | Deterministic synthetic variation. Recorded in analysis provenance with the synthetic version. |
 | `SYNTHETIC_DATA_VERSION` | Default `1` | `1` | Bump when the synthetic generation method changes, so old and new results are distinguishable. |
 

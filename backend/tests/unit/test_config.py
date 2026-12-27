@@ -191,3 +191,25 @@ def test_register_schema_uses_the_same_password_minimum() -> None:
     with pytest.raises(ValidationError):
         RegisterRequest(email="ada@example.com", password="x" * 11)
     RegisterRequest(email="ada@example.com", password="x" * 12)
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"analysis_max_date_range_days": 93},
+        {"analysis_max_grid_cells": 10001},
+        {"analysis_max_area_km2": 2501},
+        {"analysis_max_polygon_vertices": 1001},
+        {"analysis_min_resolution_meters": 99},
+        {"analysis_max_resolution_meters": 1001},
+        {"heat_threshold_very_high_c": float("inf")},
+        {"open_meteo_base_url": "https://"},
+        {"open_meteo_timeout_seconds": 61},
+        {"open_meteo_max_retries": 6},
+    ],
+)
+def test_canonical_limits_cannot_be_loosened_by_config(
+    overrides: dict[str, object],
+) -> None:
+    with pytest.raises(ValidationError):
+        make_settings(**overrides)
