@@ -63,7 +63,7 @@ heatscope/
           provider.py          WeatherDataProvider protocol and shared types
           open_meteo.py        OpenMeteoProvider
           synthetic.py         SyntheticWeatherProvider
-          hybrid.py            HybridDataProvider
+          hybrid.py            HybridWeatherProvider
         storage/
           provider.py          StorageProvider protocol
           local.py             LocalStorageProvider
@@ -525,11 +525,11 @@ has passed or the condition clears.
 ## Data provider design
 
 All weather data enters through the `WeatherDataProvider` protocol in
-`integrations/weather/provider.py`. The protocol defines one operation: given a
-bounding region, a date range, and the requested variables, return normalised
-observations with provenance. Normalised means: UTC timestamps, Celsius, named
-variables from a fixed internal set (temperature at 2 metres, humidity, dew point,
-apparent temperature, precipitation, wind speed), and no vendor field names.
+`integrations/weather/provider.py`. The protocol defines one operation: given
+grid cell centres and a date range, return one normalised temperature summary
+per cell (hourly temperature at 2 metres aggregated to mean/min/max, Celsius,
+UTC) with provenance. No vendor field names cross the boundary. Additional
+variables join the normalised set only when a feature needs them.
 
 Implementations:
 
@@ -542,9 +542,13 @@ Implementations:
   seed and same inputs produce identical output, in tests and in production. It
   exists for demonstration, development without network access, and reproducible
   tests.
-- **HybridDataProvider** composes the two: real observations as the baseline, with
+- **HybridWeatherProvider** composes the two: real observations as the baseline, with
   seeded synthetic spatial variation applied per grid cell to model fine-grained
-  differences the public data cannot resolve. This is the default mode.
+  differences the public data cannot resolve. This is the default mode. If
+  Open-Meteo is unavailable, hybrid fails with the provider error; there is no
+  silent synthetic fallback, because quietly replacing real data with modelled
+  data would break the honesty rule. A labelled fallback can be added later if
+  a demo needs one.
 
 Provenance is recorded on every analysis and returned by the API: provider name,
 dataset or model, retrieval timestamp, requested date range, spatial resolution of
@@ -563,6 +567,9 @@ normalised contract does not get added until it can.
 
 ## Caching rules
 
+- No weather response cache exists yet; caching is deferred to Phase 4, when
+  the analysis job decides what is worth caching. The rules below govern it
+  when it lands.
 - Cache only what is expensive and safe to be briefly stale: provider responses for
   identical region and date range, and read-heavy reference data. User-owned
   mutable data (areas, rules, alerts) is read from Postgres; it is fast enough and

@@ -9,8 +9,10 @@ Status: in development. The backend foundation is in place: configuration, loggi
 the response envelope and error catalogue, middleware, database session and
 migrations setup, health and readiness endpoints, Celery wiring, Docker Compose, and
 CI. Authentication (register, login, refresh rotation, logout) and owner-scoped
-areas with GeoJSON polygon validation are implemented under `/api/v1`. Temperature
-analysis and monitoring land in later phases. The Angular frontend arrives in
+areas with GeoJSON polygon validation are implemented under `/api/v1`. The data
+layer is in place: Open-Meteo, deterministic synthetic, and hybrid weather
+providers with per-cell provenance, grid generation in a projected CRS, and heat
+classification. Temperature analysis jobs and monitoring land in later phases. The Angular frontend arrives in
 Phase 5.
 
 ## Stack
