@@ -505,13 +505,25 @@ has passed or the condition clears.
   area subtracts regardless of input winding. Invalid geometry is otherwise
   rejected, never repaired silently; a repaired polygon is a different area than
   the user drew.
-- Storage: PostGIS `geometry(Polygon, 4326)` with a GiST index. Area and cell
-  geometry columns always carry SRID 4326. A geometry without an SRID is a bug.
+- Storage: PostGIS `geometry(Polygon, 4326)` with a GiST index for areas.
+  Clipped grid cells can be `MultiPolygon` when a hole or concavity splits a
+  cell, so the Phase 4 cell column is `geometry(MultiPolygon, 4326)`. Area
+  and cell geometry columns always carry SRID 4326. A geometry without an
+  SRID is a bug.
 - Grid generation and distance work happen in a projected CRS, because metres do
   not exist in degrees. The projected CRS is the UTM zone containing the polygon
-  centroid, determined at runtime. Cells are generated as squares of
-  `resolution_meters` in that CRS, clipped to the polygon, then transformed back
-  to EPSG:4326 for storage and GeoJSON output.
+  centroid, determined at runtime, using the northern EPSG code in both
+  hemispheres so equator-straddling polygons keep one alignment. Cells are
+  generated as squares of `resolution_meters` in that CRS, clipped to the
+  polygon, oriented, then transformed back to EPSG:4326 for storage and
+  GeoJSON output. A cell centre is the weather sample point and always lies
+  inside its clipped cell; for boundary cells it is not the geometric centre.
+  Row and column are absolute UTM indices, row increasing northward. Polygon
+  extent is capped at 100 km per side for grid generation: area alone would
+  permit a continent-wide strip where UTM distortion makes cells far from the
+  central meridian nothing like the stated resolution. Slightly edited areas
+  crossing a UTM zone boundary produce non-comparable grids; that is inherent
+  to the centroid-zone choice.
 - `resolution_meters` is the display grid spacing for synthetic variation. It is
   not the resolution of the underlying public weather data, which is coarser. The
   API documentation and the UI legend both say this in plain words.
@@ -536,9 +548,13 @@ Implementations:
 
 - **OpenMeteoProvider** calls the Open-Meteo Historical Weather API. It owns the
   HTTP client, timeouts, retry-with-backoff on transient failures, and translation
-  of Open-Meteo responses and errors into internal types. Open-Meteo timestamps are
-  local to the requested timezone; the provider normalises to UTC before returning.
-  Attribution text required by the data licence travels with the provenance.
+  of Open-Meteo responses and errors into internal types. The provider requests
+  UTC and Celsius explicitly and validates the returned series against the
+  requested window, units, and plausible range before summarising; a partial
+  or shifted series fails as a provider error instead of being presented as
+  full-range real data. Future dates are rejected as validation errors before
+  any provider call. Attribution text required by the data licence travels
+  with the provenance.
 - **SyntheticWeatherProvider** generates deterministic values from a seed. Same
   seed and same inputs produce identical output, in tests and in production. It
   exists for demonstration, development without network access, and reproducible
@@ -552,9 +568,10 @@ Implementations:
   a demo needs one.
 
 Provenance is recorded on every analysis and returned by the API: provider name,
-dataset or model, retrieval timestamp, requested date range, spatial resolution of
-the source data, data mode (`real`, `synthetic`, or `hybrid`), synthetic seed and
-generator version when applicable, and attribution. A result without provenance is
+dataset or model, retrieval timestamp, requested date range, data mode (`real`,
+`synthetic`, or `hybrid`), synthetic seed and generator version when applicable,
+and attribution. Source spatial resolution is deferred to Phase 4 persistence
+(the field exists but is not populated yet). A result without provenance is
 not a finished result.
 
 Synthetic labelling is an architectural rule, not a copywriting choice. The data
@@ -563,7 +580,8 @@ modelled, and exports carry the same field. No code path presents synthetic valu
 as measurements.
 
 Adding a provider means implementing the protocol and registering it in the
-composition root. Services do not change. A provider that cannot honour the
+weather factory (`integrations/weather/factory.py`), which the Phase 4
+composition root will call. Services do not change. A provider that cannot honour the
 normalised contract does not get added until it can.
 
 ## Caching rules

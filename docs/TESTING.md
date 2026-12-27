@@ -285,8 +285,8 @@ cd backend && uv run pytest tests/unit
 docker compose up -d db-test
 cd backend && uv run pytest tests/integration
 
-# Full backend suite with coverage
-cd backend && uv run pytest --cov=app --cov-report=term-missing
+# Full backend suite
+cd backend && uv run pytest
 
 # Lint and typecheck
 cd backend && uv run ruff check . && uv run ruff format --check . && uv run mypy app tests
