@@ -86,7 +86,9 @@ class WeatherDataProvider(Protocol):
         ...
 
 
-def validate_request(request: WeatherRequest, *, max_days: int, max_cells: int) -> None:
+def validate_request(
+    request: WeatherRequest, *, max_days: int, max_cells: int, today: date | None = None
+) -> None:
     if not request.cells:
         raise ValidationAppError("At least one grid cell is required.")
     if len(request.cells) > max_cells:
@@ -101,6 +103,10 @@ def validate_request(request: WeatherRequest, *, max_days: int, max_cells: int) 
             raise ValidationAppError("Cell coordinates must be finite.")
     if request.end_date < request.start_date:
         raise InvalidDateRangeError("End date must not be before start date.")
+    # Historical data cannot exist for future dates; reject as a validation
+    # error here instead of letting it surface as a provider outage later.
+    if request.end_date > (today or datetime.now(UTC).date()):
+        raise InvalidDateRangeError("End date must not be in the future.")
     days = (request.end_date - request.start_date).days + 1
     if days > max_days:
         raise InvalidDateRangeError(f"Date range is {days} days; the limit is {max_days} days.")

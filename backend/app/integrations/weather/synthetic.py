@@ -93,7 +93,12 @@ class SyntheticWeatherProvider:
         return summarize(values)
 
     async def fetch_cell_temperatures(self, request: WeatherRequest) -> tuple[CellTemperature, ...]:
-        validate_request(request, max_days=self._max_days, max_cells=self._max_cells)
+        validate_request(
+            request,
+            max_days=self._max_days,
+            max_cells=self._max_cells,
+            today=self._clock().date(),
+        )
         centroid_latitude = sum(cell.latitude for cell in request.cells) / len(request.cells)
         centroid_longitude = sum(cell.longitude for cell in request.cells) / len(request.cells)
         baseline = self._baseline_summary(

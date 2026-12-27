@@ -139,19 +139,22 @@ class Settings(BaseSettings):
     # Redis cannot hang an auth request.
     rate_limit_redis_timeout_seconds: float = Field(default=1.0, gt=0, le=10)
 
-    analysis_max_area_km2: float = Field(default=2500, gt=0)
-    analysis_max_polygon_vertices: int = Field(default=1000, ge=4)
-    analysis_max_date_range_days: int = Field(default=92, ge=1, le=366)
-    analysis_min_resolution_meters: int = Field(default=100, ge=10, le=1000)
-    analysis_max_grid_cells: int = Field(default=10000, ge=1)
-    heat_threshold_moderate_c: float = 30.0
-    heat_threshold_high_c: float = 33.0
-    heat_threshold_very_high_c: float = 36.0
+    # Canonical limits can be tightened by config, never loosened: they are
+    # product and worker-protection decisions, not deployment tweaks.
+    analysis_max_area_km2: float = Field(default=2500, gt=0, le=2500)
+    analysis_max_polygon_vertices: int = Field(default=1000, ge=4, le=1000)
+    analysis_max_date_range_days: int = Field(default=92, ge=1, le=92)
+    analysis_min_resolution_meters: int = Field(default=100, ge=100, le=1000)
+    analysis_max_resolution_meters: int = Field(default=1000, ge=100, le=1000)
+    analysis_max_grid_cells: int = Field(default=10000, ge=1, le=10000)
+    heat_threshold_moderate_c: float = Field(default=30.0, ge=-50, le=70, allow_inf_nan=False)
+    heat_threshold_high_c: float = Field(default=33.0, ge=-50, le=70, allow_inf_nan=False)
+    heat_threshold_very_high_c: float = Field(default=36.0, ge=-50, le=70, allow_inf_nan=False)
 
     weather_provider: WeatherProviderName = WeatherProviderName.HYBRID
     open_meteo_base_url: str = "https://archive-api.open-meteo.com"
-    open_meteo_timeout_seconds: int = Field(default=30, ge=1, le=300)
-    open_meteo_max_retries: int = Field(default=3, ge=0, le=10)
+    open_meteo_timeout_seconds: int = Field(default=30, ge=1, le=60)
+    open_meteo_max_retries: int = Field(default=3, ge=0, le=5)
     synthetic_data_seed: int = 42
     synthetic_data_version: int = Field(default=1, ge=1)
 
@@ -215,8 +218,12 @@ class Settings(BaseSettings):
     @field_validator("open_meteo_base_url", "s3_endpoint_url")
     @classmethod
     def validate_https_url(cls, value: str | None) -> str | None:
-        if value is not None and urlparse(value).scheme != "https":
-            raise ValueError("external service base URLs must use https")
+        if value is not None:
+            parsed = urlparse(value)
+            if parsed.scheme != "https" or not parsed.hostname:
+                raise ValueError("external service base URLs must be https with a host")
+            if parsed.username or parsed.password or parsed.query or parsed.fragment:
+                raise ValueError("external service base URLs must not carry credentials or query")
         return value
 
     @property
@@ -245,6 +252,8 @@ class Settings(BaseSettings):
             raise ValueError("COOKIE_SAMESITE=none requires COOKIE_SECURE=true")
         if self.celery_task_soft_time_limit_seconds >= self.celery_task_time_limit_seconds:
             raise ValueError("CELERY_TASK_SOFT_TIME_LIMIT_SECONDS must be below the hard limit")
+        if self.analysis_min_resolution_meters > self.analysis_max_resolution_meters:
+            raise ValueError("analysis resolution range is inverted")
         if not (
             self.heat_threshold_moderate_c
             < self.heat_threshold_high_c

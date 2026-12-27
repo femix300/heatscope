@@ -38,7 +38,12 @@ class HybridWeatherProvider:
         self._clock = clock
 
     async def fetch_cell_temperatures(self, request: WeatherRequest) -> tuple[CellTemperature, ...]:
-        validate_request(request, max_days=self._max_days, max_cells=self._max_cells)
+        validate_request(
+            request,
+            max_days=self._max_days,
+            max_cells=self._max_cells,
+            today=self._clock().date(),
+        )
         baseline = await self._real.fetch_cell_temperatures(request)
         cells_by_index = {cell.index: cell for cell in request.cells}
         if {cell.cell_index for cell in baseline} != set(cells_by_index) or len(baseline) != len(

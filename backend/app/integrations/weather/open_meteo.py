@@ -160,7 +160,12 @@ class OpenMeteoProvider:
         return summarize(values)
 
     async def fetch_cell_temperatures(self, request: WeatherRequest) -> tuple[CellTemperature, ...]:
-        validate_request(request, max_days=self._max_days, max_cells=self._max_cells)
+        validate_request(
+            request,
+            max_days=self._max_days,
+            max_cells=self._max_cells,
+            today=self._clock().date(),
+        )
         summary = await self._fetch_summary(request)
         provenance = Provenance(
             provider="open_meteo",
