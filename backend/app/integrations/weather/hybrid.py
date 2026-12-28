@@ -49,7 +49,9 @@ class HybridWeatherProvider:
         if {cell.cell_index for cell in baseline} != set(cells_by_index) or len(baseline) != len(
             request.cells
         ):
-            raise ProviderUnavailableError("Real provider returned an incomplete set of cells.")
+            raise ProviderUnavailableError(
+                "Real provider returned an incomplete set of cells.", retryable=False
+            )
         results: list[CellTemperature] = []
         for cell_temperature in baseline:
             cell = cells_by_index[cell_temperature.cell_index]

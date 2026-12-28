@@ -155,6 +155,13 @@ class Settings(BaseSettings):
     open_meteo_base_url: str = "https://archive-api.open-meteo.com"
     open_meteo_timeout_seconds: int = Field(default=30, ge=1, le=60)
     open_meteo_max_retries: int = Field(default=3, ge=0, le=5)
+    # Verified live 2026-12-28: ERA5 was complete through six days before
+    # that date, so a real/hybrid end date inside the lag is rejected at
+    # submission instead of failing in the worker as incomplete data.
+    open_meteo_archive_lag_days: int = Field(default=6, ge=0, le=30)
+    # Historical archive data is immutable once published; 90 days is a
+    # storage bound, not a freshness requirement.
+    weather_cache_ttl_seconds: int = Field(default=7_776_000, ge=60, le=31_536_000)
     synthetic_data_seed: int = 42
     synthetic_data_version: int = Field(default=1, ge=1)
 

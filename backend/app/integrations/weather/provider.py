@@ -69,6 +69,7 @@ class Provenance:
     synthetic_seed: int | None = None
     synthetic_version: int | None = None
     attribution: str | None = None
+    cache_hit: bool = False
 
 
 @dataclass(frozen=True)

@@ -150,6 +150,12 @@ class ProviderUnavailableError(AppError):
     code = ErrorCode.PROVIDER_UNAVAILABLE
     default_message = "A required external provider is unavailable."
 
+    def __init__(self, message: str | None = None, *, retryable: bool = True) -> None:
+        super().__init__(message)
+        # Transient outages retry; a rejected request or incomplete series
+        # will fail identically on every attempt, so it must not.
+        self.retryable = retryable
+
 
 class InternalAppError(AppError):
     code = ErrorCode.INTERNAL_ERROR
