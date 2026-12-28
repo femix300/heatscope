@@ -61,9 +61,17 @@ class Analysis(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         CheckConstraint("end_date >= start_date", name="ck_analyses_date_range"),
         CheckConstraint("resolution_meters BETWEEN 100 AND 1000", name="ck_analyses_resolution"),
         CheckConstraint("retry_count >= 0", name="ck_analyses_retry_count"),
+        # Provenance and statistics are written only by the completing
+        # transition, so they exist exactly on succeeded rows.
+        CheckConstraint(
+            "(status = 'succeeded') = (provenance IS NOT NULL AND statistics IS NOT NULL)",
+            name="ck_analyses_terminal_payload",
+        ),
         Index("ix_analyses_owner_id_created_at", "owner_id", "created_at"),
         Index("ix_analyses_area_id", "area_id"),
         Index("ix_analyses_status_created_at", "status", "created_at"),
+        Index("ix_analyses_status_heartbeat_at", "status", "heartbeat_at"),
+        Index("ix_analyses_status_queued_at", "status", "queued_at"),
         # Partial: analyses without a key must not collide with each other.
         Index(
             "uq_analyses_owner_idempotency_key",
@@ -96,6 +104,16 @@ class Analysis(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     # filtered on, so JSONB fits; cells are rows because they are spatial.
     provenance: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     statistics: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    # Fencing token for the current attempt: a worker that lost its claim
+    # to the sweeper cannot transition a row a newer attempt owns.
+    attempt_token: Mapped[uuid.UUID | None] = mapped_column(PostgresUUID(as_uuid=True))
+    queued_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("now()")
+    )
+    next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Snapshot of the area polygon at submission, so editing the area does
+    # not change what a queued analysis measures. Null on pre-snapshot rows.
+    area_geometry: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -114,7 +132,7 @@ class AnalysisCell(Base, UUIDPrimaryKeyMixin, TimestampMixin):
             name="ck_analysis_cells_temperature_order",
         ),
         UniqueConstraint("analysis_id", "cell_index", name="uq_analysis_cells_index"),
-        Index("ix_analysis_cells_analysis_id", "analysis_id"),
+        # The unique constraint's index already serves analysis_id lookups.
         # GeoAlchemy2 creates the GiST indexes on the geometry columns.
     )
 

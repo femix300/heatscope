@@ -55,7 +55,14 @@ class FailingProvider:
 
 
 class Harness:
-    def __init__(self, provider: object | None = None, max_retries: int = 3) -> None:
+    def __init__(
+        self,
+        provider: object | None = None,
+        max_retries: int = 3,
+        max_concurrent: int = 3,
+        default_mode: DataMode = DataMode.HYBRID,
+    ) -> None:
+        self.now = FIXED_NOW
         self.analyses = FakeAnalysisRepository()
         self.areas = FakeAreaRepository()
         self.enqueued: list[uuid.UUID] = []
@@ -73,12 +80,13 @@ class Harness:
                 max_grid_cells=10_000,
                 archive_lag_days=6,
                 max_retries=max_retries,
-                default_mode=DataMode.HYBRID,
+                max_concurrent_per_user=max_concurrent,
+                default_mode=default_mode,
                 thresholds=HeatThresholds(30.0, 33.0, 36.0),
             ),
             enqueue=self.enqueued.append,
             provider_factory=lambda mode: self.provider,  # type: ignore[arg-type,return-value]
-            clock=fixed_clock,
+            clock=lambda: self.now,
         )
 
     async def add_area(self, owner: uuid.UUID = OWNER) -> Area:
@@ -257,9 +265,19 @@ async def test_transient_provider_failure_requeues_until_retries_exhausted() -> 
     queued = await harness.service.get_analysis(OWNER, submitted.id)
     assert queued.status == AnalysisStatus.QUEUED
     assert queued.error_code == "PROVIDER_UNAVAILABLE"
+    stored = harness.analyses.analyses[submitted.id]
+    assert stored.next_attempt_at == FIXED_NOW + timedelta(seconds=30)
+    assert stored.attempt_token is None
+    # Delivered before its backoff elapses, the retry cannot claim the row.
+    early = await harness.service.execute(submitted.id)
+    assert early.outcome is ExecutionOutcome.NOT_CLAIMED
+    assert provider.calls == 1
 
+    harness.now += timedelta(seconds=31)
     second = await harness.service.execute(submitted.id)
     assert second.outcome is ExecutionOutcome.RETRY_SCHEDULED
+    assert stored.next_attempt_at == harness.now + timedelta(seconds=60)
+    harness.now += timedelta(seconds=61)
     third = await harness.service.execute(submitted.id)
     assert third.outcome is ExecutionOutcome.FAILED
     failed = await harness.service.get_analysis(OWNER, submitted.id)
@@ -292,7 +310,7 @@ async def test_sweeper_reenqueues_stale_queued_and_dead_running() -> None:
     submitted, _ = await harness.submit(area.id)
     harness.enqueued.clear()
     stored = harness.analyses.analyses[submitted.id]
-    stored.created_at = FIXED_NOW - timedelta(minutes=10)
+    stored.queued_at = FIXED_NOW - timedelta(minutes=10)
 
     enqueued = await harness.service.sweep_stale(
         queued_cutoff=FIXED_NOW - timedelta(minutes=2),
@@ -300,9 +318,19 @@ async def test_sweeper_reenqueues_stale_queued_and_dead_running() -> None:
     )
     assert enqueued == 1
     assert harness.enqueued == [submitted.id]
+    # Claiming bumped queued_at, so an immediate second sweep is a no-op.
+    assert stored.queued_at == FIXED_NOW
+    harness.enqueued.clear()
+    assert (
+        await harness.service.sweep_stale(
+            queued_cutoff=FIXED_NOW - timedelta(minutes=2),
+            running_cutoff=FIXED_NOW - timedelta(minutes=10),
+        )
+        == 0
+    )
 
     # Simulate a worker that claimed then died: old heartbeat resets to queued.
-    await harness.analyses.claim(submitted.id, FIXED_NOW - timedelta(minutes=30))
+    await harness.analyses.claim(submitted.id, FIXED_NOW - timedelta(minutes=30), uuid.uuid4())
     harness.enqueued.clear()
     enqueued = await harness.service.sweep_stale(
         queued_cutoff=FIXED_NOW - timedelta(minutes=2),
@@ -310,6 +338,9 @@ async def test_sweeper_reenqueues_stale_queued_and_dead_running() -> None:
     )
     assert enqueued == 1
     assert stored.status == AnalysisStatus.QUEUED
+    assert stored.retry_count == 1
+    assert stored.attempt_token is None
+    assert stored.next_attempt_at is None
 
 
 async def test_execute_unknown_analysis_is_not_claimed() -> None:
@@ -337,7 +368,9 @@ def test_provenance_payload_shape() -> None:
             cache_hit=True,
         ),
         resolution_meters=500,
+        observation_count=168,
     )
+    assert payload["observationCount"] == 168
     assert payload["sourceResolutionMeters"] == 25_000
     assert payload["cacheHit"] is True
     assert payload["retrievedAt"] == "2026-12-28T12:00:00Z"

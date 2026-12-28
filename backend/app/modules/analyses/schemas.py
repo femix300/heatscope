@@ -177,6 +177,17 @@ class AnalysisProvenance(CamelModel):
     cache_hit: Annotated[
         bool, Field(description="True when the real baseline came from the Redis cache.")
     ]
+    observation_count: Annotated[
+        int | None,
+        Field(
+            default=None,
+            description=(
+                "Hourly observations summarised per cell. Null only on "
+                "analyses completed before this field was recorded."
+            ),
+            examples=[168],
+        ),
+    ]
 
 
 class CellGeometry(CamelModel):

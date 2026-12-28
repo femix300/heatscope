@@ -1,4 +1,5 @@
 import uuid
+from collections.abc import AsyncIterator
 from typing import Annotated, Any
 
 from fastapi import Depends, Request
@@ -32,13 +33,14 @@ def build_analysis_service(
         config=AnalysisConfig.from_settings(settings),
         enqueue=enqueue,
         provider_factory=provider_factory,
+        close=cache.close,
     )
 
 
-def get_analysis_service(
+async def get_analysis_service(
     request: Request,
     session: Annotated[AsyncSession, Depends(get_db_session)],
-) -> AnalysisService:
+) -> AsyncIterator[AnalysisService]:
     settings: Settings = request.app.state.settings
     enqueue_override: EnqueueAnalysis | None = getattr(request.app.state, "analysis_enqueue", None)
     if enqueue_override is not None:
@@ -50,7 +52,13 @@ def get_analysis_service(
             # By name, so the API process never imports the task module.
             celery_app.send_task("analyses.run", args=[str(analysis_id)])
 
-    return build_analysis_service(session, settings, enqueue)
+    service = build_analysis_service(session, settings, enqueue)
+    try:
+        yield service
+    finally:
+        # Each service owns a Redis cache client; closing it here keeps
+        # connections from accumulating per request.
+        await service.aclose()
 
 
 AnalysisServiceDep = Annotated[AnalysisService, Depends(get_analysis_service)]

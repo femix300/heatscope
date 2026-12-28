@@ -1,15 +1,16 @@
 import hashlib
 import json
 import uuid
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from typing import Any
 
+from celery.exceptions import SoftTimeLimitExceeded
 from geoalchemy2.shape import from_shape, to_shape
 from shapely.geometry import MultiPolygon, Point, Polygon, mapping, shape
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, InterfaceError, OperationalError
 
 from app.core.config import Settings, WeatherProviderName
 from app.core.errors import (
@@ -19,6 +20,7 @@ from app.core.errors import (
     InternalAppError,
     InvalidDateRangeError,
     InvalidStateError,
+    LimitExceededError,
     NotFoundError,
     ProviderUnavailableError,
     ValidationAppError,
@@ -29,6 +31,7 @@ from app.geospatial.classification import HeatBand, HeatThresholds, classify_tem
 from app.geospatial.geometry import validate_polygon
 from app.geospatial.grid import estimate_grid_cells, generate_grid
 from app.integrations.weather.provider import (
+    EARLIEST_START_DATE,
     CellRef,
     Clock,
     DataMode,
@@ -63,6 +66,7 @@ class AnalysisConfig:
     max_grid_cells: int
     archive_lag_days: int
     max_retries: int
+    max_concurrent_per_user: int
     default_mode: DataMode
     thresholds: HeatThresholds
 
@@ -77,6 +81,7 @@ class AnalysisConfig:
             max_grid_cells=settings.analysis_max_grid_cells,
             archive_lag_days=settings.open_meteo_archive_lag_days,
             max_retries=settings.analysis_max_retries,
+            max_concurrent_per_user=settings.analysis_max_concurrent_per_user,
             default_mode=_PROVIDER_TO_MODE[settings.weather_provider],
             thresholds=HeatThresholds(
                 moderate_celsius=settings.heat_threshold_moderate_c,
@@ -143,10 +148,13 @@ class ExecutionResult:
 
 
 def is_retryable(error: AppError) -> bool:
-    """Only transient provider failures retry.
+    """Only transient failures retry.
 
-    Validation, geometry, limits, and incomplete provider data fail
-    identically on every attempt, so retrying them only delays the answer.
+    That covers provider outages, archive data that is not published yet,
+    and infrastructure failures the service translates to a retryable
+    provider error (worker soft time limit, database connection loss).
+    Validation, geometry, and limit failures fail identically on every
+    attempt, so retrying them only delays the answer.
     """
     return isinstance(error, ProviderUnavailableError) and error.retryable
 
@@ -201,7 +209,9 @@ def _payload_hash(
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 
-def _provenance_payload(provenance: Provenance, resolution_meters: int) -> dict[str, Any]:
+def _provenance_payload(
+    provenance: Provenance, resolution_meters: int, observation_count: int
+) -> dict[str, Any]:
     return {
         "provider": provenance.provider,
         "dataMode": provenance.data_mode.value,
@@ -221,6 +231,7 @@ def _provenance_payload(provenance: Provenance, resolution_meters: int) -> dict[
         "syntheticVersion": provenance.synthetic_version,
         "attribution": provenance.attribution,
         "cacheHit": provenance.cache_hit,
+        "observationCount": observation_count,
     }
 
 
@@ -235,6 +246,7 @@ class AnalysisService:
         enqueue: EnqueueAnalysis,
         provider_factory: ProviderFactory,
         clock: Clock = utc_now,
+        close: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
         self._analyses = analyses
         self._areas = areas
@@ -243,6 +255,13 @@ class AnalysisService:
         self._enqueue = enqueue
         self._provider_factory = provider_factory
         self._clock = clock
+        self._close = close
+
+    async def aclose(self) -> None:
+        # Releases per-service resources (the weather cache Redis client);
+        # the composition root owns calling this exactly once.
+        if self._close is not None:
+            await self._close()
 
     async def submit(
         self,
@@ -256,14 +275,23 @@ class AnalysisService:
         data_mode: DataMode | None,
         idempotency_key: str | None,
     ) -> tuple[AnalysisResult, bool]:
-        mode = data_mode or self._config.default_mode
-        self._validate_submission(start_date, end_date, resolution_meters, mode)
-        payload_hash = _payload_hash(name, area_id, start_date, end_date, resolution_meters, mode)
-
+        # Replay is resolved before validation and quota: a retry of an
+        # accepted submission must return the original even if the config
+        # default mode changed, the dates have aged into the archive lag,
+        # or the user is now at the concurrency cap. An omitted mode means
+        # the mode the original was accepted with, not today's default.
         if idempotency_key is not None:
             existing = await self._analyses.get_by_idempotency_key(owner_id, idempotency_key)
             if existing is not None:
+                replay_mode = data_mode or DataMode(existing.data_mode)
+                payload_hash = _payload_hash(
+                    name, area_id, start_date, end_date, resolution_meters, replay_mode
+                )
                 return self._replay(existing, payload_hash), False
+
+        mode = data_mode or self._config.default_mode
+        self._validate_submission(start_date, end_date, resolution_meters, mode)
+        payload_hash = _payload_hash(name, area_id, start_date, end_date, resolution_meters, mode)
 
         area = await self._areas.get_by_id_for_owner(area_id, owner_id)
         if area is None:
@@ -271,15 +299,51 @@ class AnalysisService:
         polygon = to_shape(area.geometry)
         if not isinstance(polygon, Polygon):
             raise NotFoundError("Area was not found.")
+        # The stored geometry is re-validated and snapshotted at submission:
+        # area/vertex caps are enforced before enqueue, and editing the area
+        # afterwards does not change what this analysis measures. Shapely
+        # mapping yields tuples, which the GeoJSON validator rejects as
+        # non-list positions, so coordinates are normalised to lists.
+        stored = mapping(polygon)
+        validated = validate_polygon(
+            {"type": stored["type"], "coordinates": _lists(stored["coordinates"])},
+            self._config.max_vertices,
+            self._config.max_area_km2,
+        )
         # Cheap bounding-grid pre-check: oversized work is rejected here,
         # not after grid generation in the worker.
         estimate_grid_cells(
-            polygon,
+            validated.polygon,
             resolution_meters,
             min_resolution_meters=self._config.min_resolution_meters,
             max_resolution_meters=self._config.max_resolution_meters,
             max_cells=self._config.max_grid_cells,
         )
+        snapshot = mapping(validated.polygon)
+        area_geometry = {
+            "type": snapshot["type"],
+            "coordinates": _lists(snapshot["coordinates"]),
+        }
+
+        # The per-owner lock serialises the quota count and the insert, so
+        # concurrent submissions cannot both pass under the cap.
+        await self._analyses.lock_owner(owner_id)
+        if idempotency_key is not None:
+            # A concurrent twin may have committed while this submission
+            # waited on the lock; it replays instead of consuming quota.
+            existing = await self._analyses.get_by_idempotency_key(owner_id, idempotency_key)
+            if existing is not None:
+                result = self._replay(existing, payload_hash)
+                await self._uow.rollback()
+                return result, False
+        active = await self._analyses.count_active(owner_id)
+        if active >= self._config.max_concurrent_per_user:
+            await self._uow.rollback()
+            raise LimitExceededError(
+                f"You already have {active} analyses queued or running; "
+                f"the limit is {self._config.max_concurrent_per_user}. "
+                "Wait for one to finish before submitting another."
+            )
 
         analysis = Analysis(
             id=uuid.uuid4(),
@@ -295,6 +359,8 @@ class AnalysisService:
             idempotency_key=idempotency_key,
             payload_hash=payload_hash if idempotency_key is not None else None,
             retry_count=0,
+            queued_at=self._clock(),
+            area_geometry=area_geometry,
         )
         try:
             created = await self._analyses.create(analysis)
@@ -356,6 +422,11 @@ class AnalysisService:
                         ),
                     )
                 ]
+            )
+        if start_date < EARLIEST_START_DATE:
+            raise InvalidDateRangeError(
+                f"Start date must not be before {EARLIEST_START_DATE.isoformat()}; "
+                "the archive begins in 1940."
             )
         if end_date < start_date:
             raise InvalidDateRangeError("End date must not be before start date.")
@@ -421,39 +492,76 @@ class AnalysisService:
         return analysis
 
     async def execute(self, analysis_id: uuid.UUID) -> ExecutionResult:
-        now = self._clock()
-        if not await self._analyses.claim(analysis_id, now):
+        # A fresh fencing token per attempt: every transition below must
+        # present it, so an attempt that lost its claim to the sweeper
+        # cannot fail, requeue, or complete a row a newer attempt owns.
+        attempt_token = uuid.uuid4()
+        if not await self._analyses.claim(analysis_id, self._clock(), attempt_token):
             await self._uow.rollback()
             return ExecutionResult(ExecutionOutcome.NOT_CLAIMED)
         await self._uow.commit()
         try:
-            retry_count = await self._run_pipeline(analysis_id)
+            retry_count = await self._run_pipeline(analysis_id, attempt_token)
             return ExecutionResult(ExecutionOutcome.SUCCEEDED, retry_count=retry_count)
+        except SoftTimeLimitExceeded:
+            # Celery stops the task at the soft limit; that is a transient
+            # infrastructure failure, so the row requeues with backoff
+            # instead of sitting in running until the sweeper notices.
+            return await self._handle_failure(
+                analysis_id,
+                ProviderUnavailableError(
+                    "Analysis exceeded its worker time limit.", retryable=True
+                ),
+                attempt_token,
+            )
+        except (OperationalError, InterfaceError):
+            logger.exception(
+                "analysis_execution_failed",
+                extra={"event": "analysis_execution_failed", "analysis_id": str(analysis_id)},
+            )
+            return await self._handle_failure(
+                analysis_id,
+                ProviderUnavailableError(
+                    "Analysis infrastructure was temporarily unavailable.", retryable=True
+                ),
+                attempt_token,
+            )
         except AppError as error:
-            return await self._handle_failure(analysis_id, error)
+            return await self._handle_failure(analysis_id, error, attempt_token)
         except Exception:
             logger.exception(
                 "analysis_execution_failed",
                 extra={"event": "analysis_execution_failed", "analysis_id": str(analysis_id)},
             )
-            return await self._handle_failure(analysis_id, InternalAppError())
+            return await self._handle_failure(analysis_id, InternalAppError(), attempt_token)
 
-    async def _run_pipeline(self, analysis_id: uuid.UUID) -> int:
+    async def _run_pipeline(self, analysis_id: uuid.UUID, attempt_token: uuid.UUID) -> int:
         analysis = await self._analyses.get_by_id(analysis_id)
         if analysis is None:
             raise NotFoundError("Analysis was not found.")
-        area = await self._areas.get_by_id_for_owner(analysis.area_id, analysis.owner_id)
-        if area is None:
-            raise NotFoundError("Area was not found.")
-        # Stored geometry is re-validated; it is not assumed valid forever.
-        # Shapely mapping yields tuples, which the GeoJSON validator rejects
-        # as non-list positions, so coordinates are normalised to lists.
-        stored = mapping(to_shape(area.geometry))
-        validated = validate_polygon(
-            {
+        if analysis.attempt_token != attempt_token:
+            raise InvalidStateError("Analysis is no longer owned by this attempt.")
+        # The submission snapshot is what the analysis measures; the live
+        # area is only a fallback for rows submitted before snapshots.
+        # Either way the geometry is re-validated, never assumed valid.
+        if analysis.area_geometry is not None:
+            stored_geometry: dict[str, Any] = {
+                "type": analysis.area_geometry.get("type"),
+                "coordinates": _lists(analysis.area_geometry.get("coordinates")),
+            }
+        else:
+            area = await self._areas.get_by_id_for_owner(analysis.area_id, analysis.owner_id)
+            if area is None:
+                raise NotFoundError("Area was not found.")
+            stored = mapping(to_shape(area.geometry))
+            # Shapely mapping yields tuples, which the GeoJSON validator
+            # rejects as non-list positions, so coordinates become lists.
+            stored_geometry = {
                 "type": stored["type"],
                 "coordinates": _lists(stored["coordinates"]),
-            },
+            }
+        validated = validate_polygon(
+            stored_geometry,
             self._config.max_vertices,
             self._config.max_area_km2,
         )
@@ -465,7 +573,7 @@ class AnalysisService:
             max_resolution_meters=self._config.max_resolution_meters,
             max_cells=self._config.max_grid_cells,
         )
-        await self._set_stage(analysis_id, AnalysisStage.FETCHING)
+        await self._set_stage(analysis_id, AnalysisStage.FETCHING, attempt_token)
 
         provider = self._provider_factory(DataMode(analysis.data_mode))
         temperatures = await provider.fetch_cell_temperatures(
@@ -487,7 +595,25 @@ class AnalysisService:
             raise ProviderUnavailableError(
                 "Weather provider returned an incomplete set of cells.", retryable=False
             )
-        await self._set_stage(analysis_id, AnalysisStage.CLASSIFYING)
+        # One provenance is persisted for the whole analysis, so every cell
+        # must actually share it and it must describe this analysis;
+        # otherwise the stored provenance would mislabel some cells.
+        provenance = temperatures[0].provenance
+        observation_count = temperatures[0].summary.observation_count
+        if (
+            any(temperature.provenance != provenance for temperature in temperatures)
+            or any(
+                temperature.summary.observation_count != observation_count
+                for temperature in temperatures
+            )
+            or provenance.data_mode.value != analysis.data_mode
+            or provenance.start_date != analysis.start_date
+            or provenance.end_date != analysis.end_date
+        ):
+            raise ProviderUnavailableError(
+                "Weather provider returned inconsistent provenance.", retryable=False
+            )
+        await self._set_stage(analysis_id, AnalysisStage.CLASSIFYING, attempt_token)
 
         cells: list[AnalysisCell] = []
         band_counts = {"low": 0, "moderate": 0, "high": 0, "veryHigh": 0}
@@ -536,10 +662,17 @@ class AnalysisService:
             "cellCount": len(cells),
             "bandCounts": band_counts,
         }
-        provenance = _provenance_payload(temperatures[0].provenance, analysis.resolution_meters)
-        await self._set_stage(analysis_id, AnalysisStage.PERSISTING)
+        provenance_payload = _provenance_payload(
+            provenance, analysis.resolution_meters, observation_count
+        )
+        await self._set_stage(analysis_id, AnalysisStage.PERSISTING, attempt_token)
         completed = await self._analyses.complete(
-            analysis_id, cells, provenance, statistics, self._clock()
+            analysis_id,
+            cells,
+            provenance_payload,
+            statistics,
+            self._clock(),
+            attempt_token,
         )
         if not completed:
             raise InvalidStateError("Analysis is no longer running.")
@@ -555,32 +688,61 @@ class AnalysisService:
         )
         return analysis.retry_count
 
-    async def _set_stage(self, analysis_id: uuid.UUID, stage: AnalysisStage) -> None:
-        await self._analyses.set_stage(analysis_id, stage, self._clock())
+    async def _set_stage(
+        self, analysis_id: uuid.UUID, stage: AnalysisStage, attempt_token: uuid.UUID
+    ) -> None:
+        # A lost claim aborts the pipeline here rather than letting a
+        # fenced-out attempt keep working and fail the row at the end.
+        if not await self._analyses.set_stage(analysis_id, stage, self._clock(), attempt_token):
+            await self._uow.rollback()
+            raise InvalidStateError("Analysis is no longer owned by this attempt.")
         await self._uow.commit()
 
-    async def _handle_failure(self, analysis_id: uuid.UUID, error: AppError) -> ExecutionResult:
+    async def _handle_failure(
+        self, analysis_id: uuid.UUID, error: AppError, attempt_token: uuid.UUID
+    ) -> ExecutionResult:
         await self._uow.rollback()
         analysis = await self._analyses.get_by_id(analysis_id)
         retry_count = analysis.retry_count if analysis is not None else 0
-        if is_retryable(error) and retry_count < self._config.max_retries:
-            updated = await self._analyses.requeue_for_retry(
-                analysis_id, error.code.value, error.message, self._clock()
-            )
-            await self._uow.commit()
-            if updated is not None:
-                logger.warning(
-                    "analysis_retry_scheduled",
-                    extra={
-                        "event": "analysis_retry_scheduled",
-                        "analysis_id": str(analysis_id),
-                        "retry_count": updated,
-                        "error_code": error.code.value,
-                    },
-                )
-                return ExecutionResult(ExecutionOutcome.RETRY_SCHEDULED, retry_count=updated)
+        if analysis is None or analysis.attempt_token != attempt_token:
+            # Another attempt owns the row now; failing or requeueing it
+            # would corrupt that attempt's state.
+            await self._uow.rollback()
             return ExecutionResult(ExecutionOutcome.NOT_CLAIMED, retry_count=retry_count)
-        await self._analyses.fail(analysis_id, error.code.value, error.message, self._clock())
+        now = self._clock()
+        if is_retryable(error) and retry_count < self._config.max_retries:
+            # Matches the Celery retry countdown in the task wrapper; the
+            # row itself also records when it becomes claimable again, so
+            # an early duplicate delivery cannot run it ahead of backoff.
+            backoff_seconds = min(30 * 2**retry_count, 300)
+            updated = await self._analyses.requeue_for_retry(
+                analysis_id,
+                error.code.value,
+                error.message,
+                now,
+                now + timedelta(seconds=backoff_seconds),
+                attempt_token,
+            )
+            if updated is None:
+                await self._uow.rollback()
+                return ExecutionResult(ExecutionOutcome.NOT_CLAIMED, retry_count=retry_count)
+            await self._uow.commit()
+            logger.warning(
+                "analysis_retry_scheduled",
+                extra={
+                    "event": "analysis_retry_scheduled",
+                    "analysis_id": str(analysis_id),
+                    "retry_count": updated,
+                    "error_code": error.code.value,
+                },
+            )
+            return ExecutionResult(ExecutionOutcome.RETRY_SCHEDULED, retry_count=updated)
+        failed = await self._analyses.fail(
+            analysis_id, error.code.value, error.message, now, attempt_token
+        )
+        if not failed:
+            await self._uow.rollback()
+            return ExecutionResult(ExecutionOutcome.NOT_CLAIMED, retry_count=retry_count)
         await self._uow.commit()
         logger.warning(
             "analysis_failed",
@@ -594,9 +756,13 @@ class AnalysisService:
 
     async def sweep_stale(self, *, queued_cutoff: datetime, running_cutoff: datetime) -> int:
         """Re-enqueue queued jobs whose task was lost and reset dead workers."""
-        reset = await self._analyses.reset_stale_running(running_cutoff, self._clock())
+        now = self._clock()
+        reset = await self._analyses.reset_stale_running(
+            running_cutoff, now, self._config.max_retries
+        )
         await self._uow.commit()
-        stale_queued = await self._analyses.list_stale_queued(queued_cutoff, limit=100)
+        stale_queued = await self._analyses.claim_stale_queued(queued_cutoff, now, limit=100)
+        await self._uow.commit()
         enqueued = 0
         for analysis_id in dict.fromkeys([*reset, *stale_queued]):
             try:

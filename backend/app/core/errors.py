@@ -152,8 +152,9 @@ class ProviderUnavailableError(AppError):
 
     def __init__(self, message: str | None = None, *, retryable: bool = True) -> None:
         super().__init__(message)
-        # Transient outages retry; a rejected request or incomplete series
-        # will fail identically on every attempt, so it must not.
+        # Transient outages and not-yet-published archive data retry; a
+        # rejected request or malformed response fails identically on every
+        # attempt, so it must not.
         self.retryable = retryable
 
 

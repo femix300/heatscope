@@ -21,7 +21,10 @@ async def _execute(analysis_id: uuid.UUID) -> ExecutionResult:
     try:
         async with session_factory() as session:
             service = build_analysis_service(session, settings, _enqueue)
-            return await service.execute(analysis_id)
+            try:
+                return await service.execute(analysis_id)
+            finally:
+                await service.aclose()
     finally:
         await engine.dispose()
 
@@ -34,13 +37,16 @@ async def _sweep() -> int:
     try:
         async with session_factory() as session:
             service = build_analysis_service(session, settings, _enqueue)
-            return await service.sweep_stale(
-                queued_cutoff=now - timedelta(minutes=2),
-                # Past the soft time limit the worker has been stopped, so
-                # a running row this old is a dead worker, not slow work.
-                running_cutoff=now
-                - timedelta(seconds=settings.celery_task_soft_time_limit_seconds + 60),
-            )
+            try:
+                return await service.sweep_stale(
+                    queued_cutoff=now - timedelta(minutes=2),
+                    # Past the soft time limit the worker has been stopped,
+                    # so a running row this old is a dead worker, not slow.
+                    running_cutoff=now
+                    - timedelta(seconds=settings.celery_task_soft_time_limit_seconds + 60),
+                )
+            finally:
+                await service.aclose()
     finally:
         await engine.dispose()
 

@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Protocol
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.analyses.models import (
@@ -22,9 +22,17 @@ class AnalysisRepository(Protocol):
     async def get_by_idempotency_key(
         self, owner_id: uuid.UUID, idempotency_key: str
     ) -> Analysis | None: ...
-    async def claim(self, analysis_id: uuid.UUID, now: datetime) -> bool: ...
+    async def lock_owner(self, owner_id: uuid.UUID) -> None: ...
+    async def count_active(self, owner_id: uuid.UUID) -> int: ...
+    async def claim(
+        self, analysis_id: uuid.UUID, now: datetime, attempt_token: uuid.UUID
+    ) -> bool: ...
     async def set_stage(
-        self, analysis_id: uuid.UUID, stage: AnalysisStage, now: datetime
+        self,
+        analysis_id: uuid.UUID,
+        stage: AnalysisStage,
+        now: datetime,
+        attempt_token: uuid.UUID,
     ) -> bool: ...
     async def complete(
         self,
@@ -33,16 +41,32 @@ class AnalysisRepository(Protocol):
         provenance: dict[str, Any],
         statistics: dict[str, Any],
         now: datetime,
+        attempt_token: uuid.UUID,
     ) -> bool: ...
     async def fail(
-        self, analysis_id: uuid.UUID, error_code: str, error_message: str, now: datetime
+        self,
+        analysis_id: uuid.UUID,
+        error_code: str,
+        error_message: str,
+        now: datetime,
+        attempt_token: uuid.UUID,
     ) -> bool: ...
     async def requeue_for_retry(
-        self, analysis_id: uuid.UUID, error_code: str, error_message: str, now: datetime
+        self,
+        analysis_id: uuid.UUID,
+        error_code: str,
+        error_message: str,
+        now: datetime,
+        next_attempt_at: datetime,
+        attempt_token: uuid.UUID,
     ) -> int | None: ...
     async def list_cells(self, analysis_id: uuid.UUID) -> list[AnalysisCell]: ...
-    async def list_stale_queued(self, cutoff: datetime, limit: int) -> list[uuid.UUID]: ...
-    async def reset_stale_running(self, cutoff: datetime, now: datetime) -> list[uuid.UUID]: ...
+    async def claim_stale_queued(
+        self, cutoff: datetime, now: datetime, limit: int
+    ) -> list[uuid.UUID]: ...
+    async def reset_stale_running(
+        self, cutoff: datetime, now: datetime, max_retries: int
+    ) -> list[uuid.UUID]: ...
 
 
 class SqlAlchemyAnalysisRepository:
@@ -79,16 +103,44 @@ class SqlAlchemyAnalysisRepository:
         )
         return result.scalar_one_or_none()
 
-    async def claim(self, analysis_id: uuid.UUID, now: datetime) -> bool:
-        # One conditional update is the claim: duplicate task delivery finds
-        # the row already running and matches zero rows, so an analysis
-        # cannot run twice or duplicate its cells.
+    async def lock_owner(self, owner_id: uuid.UUID) -> None:
+        # Serialises concurrent submissions per user so the active-count
+        # quota check and the insert cannot interleave. Transaction-scoped:
+        # the lock releases on commit or rollback with no unlock to forget.
+        await self._session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtext(:key))"),
+            {"key": f"heatscope:analyses:owner:{owner_id}"},
+        )
+
+    async def count_active(self, owner_id: uuid.UUID) -> int:
+        result = await self._session.execute(
+            select(func.count())
+            .select_from(Analysis)
+            .where(
+                Analysis.owner_id == owner_id,
+                Analysis.status.in_([AnalysisStatus.QUEUED, AnalysisStatus.RUNNING]),
+            )
+        )
+        return int(result.scalar_one())
+
+    async def claim(self, analysis_id: uuid.UUID, now: datetime, attempt_token: uuid.UUID) -> bool:
+        # One conditional update is the claim: duplicate delivery finds the
+        # row already running, and a retry delivered before its backoff has
+        # elapsed finds it not yet due; both match zero rows. The attempt
+        # token fences every later transition of this attempt.
         result = await self._session.execute(
             update(Analysis)
-            .where(Analysis.id == analysis_id, Analysis.status == AnalysisStatus.QUEUED)
+            .where(
+                Analysis.id == analysis_id,
+                Analysis.status == AnalysisStatus.QUEUED,
+                or_(Analysis.next_attempt_at.is_(None), Analysis.next_attempt_at <= now),
+            )
             .values(
                 status=AnalysisStatus.RUNNING,
                 stage=AnalysisStage.GRIDDING,
+                attempt_token=attempt_token,
+                error_code=None,
+                error_message=None,
                 started_at=now,
                 heartbeat_at=now,
                 completed_at=None,
@@ -97,10 +149,20 @@ class SqlAlchemyAnalysisRepository:
         )
         return result.scalar_one_or_none() is not None
 
-    async def set_stage(self, analysis_id: uuid.UUID, stage: AnalysisStage, now: datetime) -> bool:
+    async def set_stage(
+        self,
+        analysis_id: uuid.UUID,
+        stage: AnalysisStage,
+        now: datetime,
+        attempt_token: uuid.UUID,
+    ) -> bool:
         result = await self._session.execute(
             update(Analysis)
-            .where(Analysis.id == analysis_id, Analysis.status == AnalysisStatus.RUNNING)
+            .where(
+                Analysis.id == analysis_id,
+                Analysis.status == AnalysisStatus.RUNNING,
+                Analysis.attempt_token == attempt_token,
+            )
             .values(stage=stage, heartbeat_at=now)
             .returning(Analysis.id)
         )
@@ -113,17 +175,20 @@ class SqlAlchemyAnalysisRepository:
         provenance: dict[str, Any],
         statistics: dict[str, Any],
         now: datetime,
+        attempt_token: uuid.UUID,
     ) -> bool:
-        # Cells, provenance, statistics, and the terminal transition commit
-        # together in the service's transaction; replacing cells rather than
-        # appending keeps a retry after partial failure from duplicating.
-        await self._session.execute(
-            delete(AnalysisCell).where(AnalysisCell.analysis_id == analysis_id)
-        )
-        self._session.add_all(cells)
+        # Ownership is checked by the conditional update before any cell is
+        # touched: a fenced-out attempt must not delete or replace the cells
+        # of the attempt that now owns the row. Cells, provenance,
+        # statistics, and the terminal transition then commit together in
+        # the service's transaction.
         result = await self._session.execute(
             update(Analysis)
-            .where(Analysis.id == analysis_id, Analysis.status == AnalysisStatus.RUNNING)
+            .where(
+                Analysis.id == analysis_id,
+                Analysis.status == AnalysisStatus.RUNNING,
+                Analysis.attempt_token == attempt_token,
+            )
             .values(
                 status=AnalysisStatus.SUCCEEDED,
                 stage=AnalysisStage.COMPLETED,
@@ -131,6 +196,8 @@ class SqlAlchemyAnalysisRepository:
                 statistics=statistics,
                 error_code=None,
                 error_message=None,
+                attempt_token=None,
+                next_attempt_at=None,
                 completed_at=now,
                 heartbeat_at=now,
             )
@@ -139,20 +206,35 @@ class SqlAlchemyAnalysisRepository:
         if result.scalar_one_or_none() is None:
             await self._session.rollback()
             return False
+        await self._session.execute(
+            delete(AnalysisCell).where(AnalysisCell.analysis_id == analysis_id)
+        )
+        self._session.add_all(cells)
         await self._session.flush()
         return True
 
     async def fail(
-        self, analysis_id: uuid.UUID, error_code: str, error_message: str, now: datetime
+        self,
+        analysis_id: uuid.UUID,
+        error_code: str,
+        error_message: str,
+        now: datetime,
+        attempt_token: uuid.UUID,
     ) -> bool:
         result = await self._session.execute(
             update(Analysis)
-            .where(Analysis.id == analysis_id, Analysis.status == AnalysisStatus.RUNNING)
+            .where(
+                Analysis.id == analysis_id,
+                Analysis.status == AnalysisStatus.RUNNING,
+                Analysis.attempt_token == attempt_token,
+            )
             .values(
                 status=AnalysisStatus.FAILED,
                 stage=AnalysisStage.FAILED,
                 error_code=error_code,
                 error_message=error_message,
+                attempt_token=None,
+                next_attempt_at=None,
                 completed_at=now,
                 heartbeat_at=now,
             )
@@ -161,17 +243,30 @@ class SqlAlchemyAnalysisRepository:
         return result.scalar_one_or_none() is not None
 
     async def requeue_for_retry(
-        self, analysis_id: uuid.UUID, error_code: str, error_message: str, now: datetime
+        self,
+        analysis_id: uuid.UUID,
+        error_code: str,
+        error_message: str,
+        now: datetime,
+        next_attempt_at: datetime,
+        attempt_token: uuid.UUID,
     ) -> int | None:
         result = await self._session.execute(
             update(Analysis)
-            .where(Analysis.id == analysis_id, Analysis.status == AnalysisStatus.RUNNING)
+            .where(
+                Analysis.id == analysis_id,
+                Analysis.status == AnalysisStatus.RUNNING,
+                Analysis.attempt_token == attempt_token,
+            )
             .values(
                 status=AnalysisStatus.QUEUED,
                 stage=AnalysisStage.QUEUED,
                 retry_count=Analysis.retry_count + 1,
                 error_code=error_code,
                 error_message=error_message,
+                attempt_token=None,
+                queued_at=now,
+                next_attempt_at=next_attempt_at,
                 started_at=None,
                 heartbeat_at=now,
             )
@@ -188,33 +283,72 @@ class SqlAlchemyAnalysisRepository:
         )
         return list(result.scalars().all())
 
-    async def list_stale_queued(self, cutoff: datetime, limit: int) -> list[uuid.UUID]:
-        result = await self._session.execute(
+    async def claim_stale_queued(
+        self, cutoff: datetime, now: datetime, limit: int
+    ) -> list[uuid.UUID]:
+        # Claiming bumps queued_at in the same update that selects the ids,
+        # so two sweepers cannot both re-enqueue the same row and a row
+        # whose task is merely slow is not re-enqueued every sweep. Rows
+        # still inside their retry backoff are not due and stay untouched.
+        stale = (
             select(Analysis.id)
             .where(
                 Analysis.status == AnalysisStatus.QUEUED,
-                Analysis.created_at < cutoff,
+                Analysis.queued_at < cutoff,
+                or_(Analysis.next_attempt_at.is_(None), Analysis.next_attempt_at <= now),
             )
-            .order_by(Analysis.created_at.asc())
+            .order_by(Analysis.queued_at.asc())
             .limit(limit)
+            .scalar_subquery()
+        )
+        result = await self._session.execute(
+            update(Analysis)
+            .where(Analysis.id.in_(stale))
+            .values(queued_at=now)
+            .returning(Analysis.id)
         )
         return list(result.scalars().all())
 
-    async def reset_stale_running(self, cutoff: datetime, now: datetime) -> list[uuid.UUID]:
-        # A running row with an old heartbeat means the worker died mid-job;
-        # returning it to queued lets the sweeper re-enqueue it. The claim
-        # still protects against the original worker being merely slow past
-        # the threshold and finishing later: its terminal update matches
-        # only from running, and by then the retry owns the row.
+    async def reset_stale_running(
+        self, cutoff: datetime, now: datetime, max_retries: int
+    ) -> list[uuid.UUID]:
+        # A running row with an old heartbeat means the worker died mid-job.
+        # Each reset consumes a retry, so a job that reliably kills its
+        # worker fails terminally instead of looping forever. Clearing the
+        # attempt token fences the dead worker if it was merely slow: its
+        # later transitions match zero rows.
+        await self._session.execute(
+            update(Analysis)
+            .where(
+                Analysis.status == AnalysisStatus.RUNNING,
+                Analysis.heartbeat_at < cutoff,
+                Analysis.retry_count >= max_retries,
+            )
+            .values(
+                status=AnalysisStatus.FAILED,
+                stage=AnalysisStage.FAILED,
+                error_code="INTERNAL_ERROR",
+                error_message="Analysis worker was lost repeatedly.",
+                attempt_token=None,
+                next_attempt_at=None,
+                completed_at=now,
+                heartbeat_at=now,
+            )
+        )
         result = await self._session.execute(
             update(Analysis)
             .where(
                 Analysis.status == AnalysisStatus.RUNNING,
                 Analysis.heartbeat_at < cutoff,
+                Analysis.retry_count < max_retries,
             )
             .values(
                 status=AnalysisStatus.QUEUED,
                 stage=AnalysisStage.QUEUED,
+                retry_count=Analysis.retry_count + 1,
+                attempt_token=None,
+                queued_at=now,
+                next_attempt_at=None,
                 started_at=None,
                 heartbeat_at=now,
             )

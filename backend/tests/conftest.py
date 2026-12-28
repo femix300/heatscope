@@ -137,6 +137,7 @@ def settings() -> Settings:
         analysis_min_resolution_meters=100,
         analysis_max_resolution_meters=1000,
         analysis_max_grid_cells=10000,
+        analysis_max_concurrent_per_user=3,
         heat_threshold_moderate_c=30.0,
         heat_threshold_high_c=33.0,
         heat_threshold_very_high_c=36.0,
