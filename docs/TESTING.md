@@ -185,9 +185,14 @@ Analyses and the job lifecycle:
 - Submission returns 202 with a job ID and persists a queued job row before any
   processing happens.
 - Lifecycle transitions are recorded in order: queued, running, succeeded or failed,
-  with timestamps, progress, and retry count.
+  with timestamps, stage, and retry count.
 - The same idempotency key submitted twice creates one analysis and returns the same
-  job; a different key creates a second analysis.
+  job, including after the configured default mode changes; the same key with a
+  different payload conflicts, and a different key creates a second analysis.
+- The per-user concurrent quota, the 1940 start-date bound, attempt fencing,
+  area-weighted statistics, and provenance uniformity are covered at the
+  service layer; cached-baseline validation has its own unit tests with a
+  fake Redis client.
 - Provider failure marks the job failed or schedules a retry per policy, records a
   safe error code, and never leaves a job stuck in running.
 - Duplicate task delivery and automatic retries do not duplicate result cells; the conditional claim decides which delivery runs.

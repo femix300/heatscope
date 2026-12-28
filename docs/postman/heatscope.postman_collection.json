@@ -1362,7 +1362,7 @@
                   "});",
                   "",
                   "const body = pm.response.json();",
-                  "pm.test(\"Analysis queued with stage, not a percentage\", function () {",
+                  "pm.test(\"Analysis accepted with stage, not a percentage\", function () {",
                   "    pm.expect(body.data.id).to.be.a(\"string\").and.not.empty;",
                   "    pm.expect(body.data.status).to.be.oneOf([\"queued\", \"running\", \"succeeded\"]);",
                   "    pm.expect(body.data.stage).to.be.a(\"string\").and.not.empty;",
@@ -1409,6 +1409,21 @@
           "response": [],
           "event": [
             {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "// Poll at most every 2 seconds: the sandbox has no async sleep that",
+                  "// delays the request, so wait synchronously before re-polling.",
+                  "const attempts = parseInt(pm.collectionVariables.get(\"analysisPollAttempts\") || \"0\", 10);",
+                  "if (attempts > 0) {",
+                  "    const until = Date.now() + 2000;",
+                  "    while (Date.now() < until) { /* deliberate poll delay */ }",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            },
+            {
               "listen": "test",
               "script": {
                 "exec": [
@@ -1422,8 +1437,9 @@
                   "    pm.test(\"Still processing, attempts within budget\", function () {",
                   "        pm.expect(attempts).to.be.below(30);",
                   "    });",
-                  "    setTimeout(function () {}, 2000);",
-                  "    pm.execution.setNextRequest(\"3.3 Poll analysis until terminal\");",
+                  "    if (attempts < 30) {",
+                  "        pm.execution.setNextRequest(\"3.3 Poll analysis until terminal\");",
+                  "    }",
                   "} else {",
                   "    pm.test(\"Analysis succeeded\", function () {",
                   "        pm.expect(body.data.status).to.eql(\"succeeded\");",
@@ -1499,6 +1515,10 @@
                   "    pm.expect(p.sourceResolutionMeters).to.eql(25000);",
                   "    pm.expect(p.attribution).to.include(\"Open-Meteo\");",
                   "    pm.expect(p.cacheHit).to.be.a(\"boolean\");",
+                  "    pm.expect(p.startDate).to.eql(pm.collectionVariables.get(\"analysisStartDate\"));",
+                  "    pm.expect(p.endDate).to.eql(pm.collectionVariables.get(\"analysisEndDate\"));",
+                  "    // 7 days of hourly observations, summarised per cell.",
+                  "    pm.expect(p.observationCount).to.eql(168);",
                   "});",
                   "pm.test(\"Every cell is labelled and classified\", function () {",
                   "    for (const feature of body.data.heatmap.features) {",
@@ -1514,7 +1534,12 @@
                   "});",
                   "console.log(\"Cells:\", body.data.statistics.cellCount,",
                   "    \"mean:\", body.data.statistics.meanCelsius,",
-                  "    \"cacheHit:\", body.data.provenance.cacheHit);"
+                  "    \"cacheHit:\", body.data.provenance.cacheHit);",
+                  "",
+                  "pm.test(\"Results carry an ETag for conditional requests\", function () {",
+                  "    pm.expect(pm.response.headers.get(\"ETag\")).to.be.a(\"string\").and.not.empty;",
+                  "    pm.expect(pm.response.headers.get(\"Cache-Control\")).to.include(\"private\");",
+                  "});"
                 ],
                 "type": "text/javascript"
               }

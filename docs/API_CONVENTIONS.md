@@ -237,7 +237,7 @@ no longer needed is deprecated in this table and removed only in a new API versi
 | `CONFLICT` | 409 | Unique constraint violation, such as registering with an email that already has an account. |
 | `IDEMPOTENCY_CONFLICT` | 409 | Idempotency key was already used with a different request payload. |
 | `INVALID_STATE` | 409 | Operation not allowed in the resource's current state, such as requesting analysis results before the job succeeds. |
-| `LIMIT_EXCEEDED` | 409 | A per-user quota is reached, such as maximum saved areas or active monitoring rules. The message names the limit. Reserved: no per-user quota is enforced yet (saved areas included), so nothing returns this today. |
+| `LIMIT_EXCEEDED` | 409 | A limit is reached: the per-user concurrent analysis quota (queued plus running, 3 by default) or the bounding-grid cell cap at submission. The message names the limit. |
 | `PAYLOAD_TOO_LARGE` | 413 | Body exceeds the configured size limit. |
 | `UNSUPPORTED_MEDIA_TYPE` | 415 | Content type is not `application/json` on an endpoint that requires it. |
 | `RATE_LIMITED` | 429 | Rate limit bucket exhausted. Response carries `Retry-After`. |
@@ -353,7 +353,10 @@ Mapping rules:
   job.
 - Repeat request with the same key and an identical payload: the original job is
   returned with the same status code as the original response, whether it is still
-  queued or long finished. No second job is created.
+  queued or long finished. No second job is created. Replay is resolved before
+  validation and the concurrent quota, and an omitted `dataMode` means the mode
+  the original was accepted with, so a retry still succeeds after the configured
+  default mode changes or the dates age into the archive lag.
 - Same key with a different payload: 409 with `IDEMPOTENCY_CONFLICT`.
 - Keys are scoped per user, enforced by a partial unique index on
   `(owner_id, idempotency_key)`. The same key value from two users is two
@@ -413,12 +416,26 @@ configurable in settings:
   the job succeeds. Requesting results earlier returns 409 with `INVALID_STATE`
   and the current status in the details.
 - Results include summary statistics, the GeoJSON feature collection of grid cells,
-  the data mode, and full provenance. Every cell feature carries its temperature
+  the data mode, and full provenance (including `observationCount`, the hourly
+  observations summarised per cell). Every cell feature carries its temperature
   values, heat classification, and whether its value includes synthetic variation.
-- Transient provider failures retry automatically with bounded backoff and the
-  job returns to `queued` between attempts, with `retryCount` incremented and
-  the last error visible. Validation and incomplete-data failures are terminal
-  immediately.
+  `bandCounts` counts cells per heat band; it is not an area share, because
+  clipped edge cells cover less ground than full cells. The statistics mean is
+  area-weighted for the same reason.
+- A succeeded result is immutable: the results response carries an `ETag` and
+  `Cache-Control: private`, and a request whose `If-None-Match` matches returns
+  304 with no body. Responses over 1 KB are gzip-compressed when the client
+  sends `Accept-Encoding: gzip`.
+- At most the configured number of analyses (3 by default,
+  `ANALYSIS_MAX_CONCURRENT_PER_USER`) may be queued or running per user;
+  submissions beyond that return 409 `LIMIT_EXCEEDED`. Idempotent replays do
+  not count as new work.
+- Transient failures retry automatically with bounded backoff and the job
+  returns to `queued` between attempts, with `retryCount` incremented and the
+  last error visible. That includes provider outages, archive data that is
+  not published yet (a short or null-holed Open-Meteo series), worker soft
+  time limits, and database connection loss. Validation, geometry, limit,
+  malformed-response, and implausible-data failures are terminal immediately.
 
 ## Example contract: creating an analysis
 
@@ -433,23 +450,27 @@ Content-Type: application/json
 
 ```json
 {
-  "name": "Ikeja heat check, December 2026",
+  "name": "Ikeja heat check, November 2026",
   "areaId": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
-  "startDate": "2026-12-01",
-  "endDate": "2026-12-24",
+  "startDate": "2026-11-01",
+  "endDate": "2026-11-24",
   "resolutionMeters": 500,
   "dataMode": "hybrid"
 }
 ```
 
 Field rules: `name` is 1 to 120 characters. `areaId` must reference an area owned
-by the caller, otherwise 404. `startDate` must not be after `endDate`, the range
-must not exceed 92 days, and real/hybrid end dates must not fall inside the
-archive lag (the error names the latest available date), otherwise
-`INVALID_DATE_RANGE`. `resolutionMeters` is an integer from 100 to 1000, and the
-bounding grid must fit the cell cap, otherwise `LIMIT_EXCEEDED`. `dataMode` is
-one of `real`, `synthetic`, `hybrid` and defaults to the configured provider
-(`hybrid` unless changed) when omitted.
+by the caller, otherwise 404. `startDate` must not be before 1940-01-01 (the
+archive begins in 1940, in every mode) or after `endDate`, the range must not
+exceed 92 days, and real/hybrid end dates must not fall inside the archive lag
+(the error names the latest available date), otherwise `INVALID_DATE_RANGE`.
+`resolutionMeters` is a strict integer from 100 to 1000 (strings and floats are
+rejected), and the bounding grid must fit the cell cap and the caller must be
+under the concurrent analysis quota, otherwise 409 `LIMIT_EXCEEDED`. `dataMode`
+is one of `real`, `synthetic`, `hybrid` and defaults to the configured provider
+(`hybrid` unless changed) when omitted. The area polygon is snapshotted at
+submission, so editing the area afterwards does not change the analysis;
+deleting the area deletes its analyses with it.
 
 Response, 202 Accepted:
 
@@ -458,13 +479,13 @@ Response, 202 Accepted:
   "success": true,
   "data": {
     "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
-    "name": "Ikeja heat check, December 2026",
+    "name": "Ikeja heat check, November 2026",
     "areaId": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
     "status": "queued",
     "stage": "queued",
     "dataMode": "hybrid",
-    "startDate": "2026-12-01",
-    "endDate": "2026-12-24",
+    "startDate": "2026-11-01",
+    "endDate": "2026-11-24",
     "resolutionMeters": 500,
     "retryCount": 0,
     "createdAt": "2026-12-24T18:31:00Z",

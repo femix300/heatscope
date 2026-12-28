@@ -32,8 +32,11 @@ async def execute_analysis(settings: Settings, analysis_id: str) -> ExecutionOut
     try:
         async with session_factory() as session:
             service = build_analysis_service(session, settings, lambda _id: None)
-            result = await service.execute(uuid.UUID(analysis_id))
-            return result.outcome
+            try:
+                result = await service.execute(uuid.UUID(analysis_id))
+                return result.outcome
+            finally:
+                await service.aclose()
     finally:
         await engine.dispose()
 
@@ -76,9 +79,18 @@ async def test_submit_poll_execute_and_fetch_results(
 
     results = await api_client.get(f"/api/v1/analyses/{data['id']}/results", headers=headers)
     assert results.status_code == 200, results.text
+    assert results.headers["cache-control"] == "private"
+    etag = results.headers["etag"]
+    conditional = await api_client.get(
+        f"/api/v1/analyses/{data['id']}/results",
+        headers={**headers, "If-None-Match": etag},
+    )
+    assert conditional.status_code == 304
+    assert conditional.content == b""
     body = results.json()["data"]
     assert body["statistics"]["cellCount"] > 0
     assert body["provenance"]["containsSynthetic"] is True
+    assert body["provenance"]["observationCount"] == 168
     assert body["provenance"]["dataMode"] == "synthetic"
     assert body["provenance"]["syntheticSeed"] == 42
     assert body["heatmap"]["type"] == "FeatureCollection"
@@ -196,6 +208,14 @@ async def test_submission_validation_and_auth(api_client: AsyncClient) -> None:
     )
     assert bad_resolution.status_code == 400
     assert bad_resolution.json()["error"]["code"] == "VALIDATION_ERROR"
+
+    float_resolution = await api_client.post(
+        "/api/v1/analyses",
+        json=submit_payload(area["id"], resolutionMeters=500.0),
+        headers=headers,
+    )
+    assert float_resolution.status_code == 400
+    assert float_resolution.json()["error"]["code"] == "VALIDATION_ERROR"
 
     snake_case = await api_client.post(
         "/api/v1/analyses",
