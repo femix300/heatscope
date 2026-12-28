@@ -15,6 +15,7 @@ from sqlalchemy import (
     Integer,
     String,
     UniqueConstraint,
+    func,
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -107,9 +108,7 @@ class Analysis(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     # Fencing token for the current attempt: a worker that lost its claim
     # to the sweeper cannot transition a row a newer attempt owns.
     attempt_token: Mapped[uuid.UUID | None] = mapped_column(PostgresUUID(as_uuid=True))
-    queued_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=text("now()")
-    )
+    queued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Snapshot of the area polygon at submission, so editing the area does
     # not change what a queued analysis measures. Null on pre-snapshot rows.
