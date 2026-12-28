@@ -2,7 +2,7 @@ import uuid
 from datetime import date
 from typing import Annotated, Any, Literal
 
-from pydantic import ConfigDict, Field, field_validator
+from pydantic import ConfigDict, Field, StrictInt, field_validator
 
 from app.core.schemas import CamelModel, RequestModel, UtcDatetime
 from app.geospatial.classification import HeatBand
@@ -28,8 +28,8 @@ class AnalysisCreate(RequestModel):
                 {
                     "name": _NAME_EXAMPLE,
                     "areaId": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
-                    "startDate": "2026-12-01",
-                    "endDate": "2026-12-07",
+                    "startDate": "2026-11-01",
+                    "endDate": "2026-11-07",
                     "resolutionMeters": 500,
                     "dataMode": "hybrid",
                 }
@@ -55,7 +55,10 @@ class AnalysisCreate(RequestModel):
     ]
     start_date: Annotated[
         date,
-        Field(description="First day of the analysis range, UTC.", examples=["2026-12-01"]),
+        Field(
+            description="First day of the analysis range, UTC. Not before 1940-01-01.",
+            examples=["2026-11-01"],
+        ),
     ]
     end_date: Annotated[
         date,
@@ -64,15 +67,17 @@ class AnalysisCreate(RequestModel):
                 "Last day of the analysis range, UTC, inclusive. Real and "
                 "hybrid modes reject end dates inside the archive lag."
             ),
-            examples=["2026-12-07"],
+            examples=["2026-11-07"],
         ),
     ]
     resolution_meters: Annotated[
-        int,
+        StrictInt,
         Field(
             ge=100,
             le=1000,
-            description="Grid cell size in metres.",
+            description=(
+                "Grid cell size in metres. A whole number; strings and floats are rejected."
+            ),
             examples=[500],
         ),
     ]
@@ -115,8 +120,8 @@ class AnalysisResponse(CamelModel):
         ),
     ]
     data_mode: DataMode
-    start_date: Annotated[date, Field(examples=["2026-12-01"])]
-    end_date: Annotated[date, Field(examples=["2026-12-07"])]
+    start_date: Annotated[date, Field(examples=["2026-11-01"])]
+    end_date: Annotated[date, Field(examples=["2026-11-07"])]
     resolution_meters: Annotated[int, Field(examples=[500])]
     retry_count: Annotated[
         int, Field(description="Automatic retries already used for transient failures.")
@@ -128,23 +133,61 @@ class AnalysisResponse(CamelModel):
     error_message: Annotated[str | None, Field(description="Safe to display; else null.")]
     created_at: Annotated[UtcDatetime, Field(examples=["2026-12-28T06:31:00Z"])]
     updated_at: Annotated[UtcDatetime, Field(examples=["2026-12-28T06:31:00Z"])]
-    started_at: Annotated[UtcDatetime | None, Field(description="Null until first claimed.")]
-    completed_at: Annotated[UtcDatetime | None, Field(description="Null until terminal.")]
+    started_at: Annotated[
+        UtcDatetime | None,
+        Field(
+            description=(
+                "Start of the most recent attempt. Null until first claimed "
+                "and while queued awaiting a retry."
+            )
+        ),
+    ]
+    completed_at: Annotated[
+        UtcDatetime | None,
+        Field(description="When the analysis reached a terminal state; null until then."),
+    ]
 
 
 class BandCounts(CamelModel):
-    low: int
-    moderate: int
-    high: int
-    very_high: int
+    # Cell counts, not area shares: clipped edge cells cover less ground
+    # than full cells, so these must not be read as proportions of area.
+    low: Annotated[int, Field(description="Number of cells in the low band, not an area share.")]
+    moderate: Annotated[
+        int, Field(description="Number of cells in the moderate band, not an area share.")
+    ]
+    high: Annotated[int, Field(description="Number of cells in the high band, not an area share.")]
+    very_high: Annotated[
+        int, Field(description="Number of cells in the very_high band, not an area share.")
+    ]
 
 
 class AnalysisStatistics(CamelModel):
     mean_celsius: Annotated[float, Field(description="Area-weighted mean of cell means, Celsius.")]
-    min_celsius: Annotated[float, Field(description="Coldest hourly value in any cell.")]
-    max_celsius: Annotated[float, Field(description="Hottest hourly value in any cell.")]
+    min_celsius: Annotated[
+        float,
+        Field(
+            description=(
+                "Minimum of the per-cell minima, Celsius. Synthetic and "
+                "hybrid cells include the labelled synthetic offset, so "
+                "this is not necessarily a directly observed hourly value."
+            )
+        ),
+    ]
+    max_celsius: Annotated[
+        float,
+        Field(
+            description=(
+                "Maximum of the per-cell maxima, Celsius. Synthetic and "
+                "hybrid cells include the labelled synthetic offset, so "
+                "this is not necessarily a directly observed hourly value."
+            )
+        ),
+    ]
     cell_count: int
-    band_counts: BandCounts
+    band_counts: Annotated[
+        BandCounts,
+        Field(description="Cells per heat band, by count rather than area share."),
+    ]
 
 
 class AnalysisProvenance(CamelModel):

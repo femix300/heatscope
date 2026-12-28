@@ -376,3 +376,233 @@ def test_provenance_payload_shape() -> None:
     assert payload["retrievedAt"] == "2026-12-28T12:00:00Z"
     summary = TemperatureSummary(30.0, 25.0, 35.0, 168)
     assert summary.observation_count == 168
+
+
+async def test_concurrent_quota_blocks_new_but_not_replay_or_other_users() -> None:
+    harness = Harness(max_concurrent=2)
+    area = await harness.add_area()
+    first, _ = await harness.submit(area.id, key="quota-key")
+    await harness.submit(area.id)
+    with pytest.raises(LimitExceededError) as raised:
+        await harness.submit(area.id)
+    assert raised.value.http_status == 409
+    assert "limit is 2" in raised.value.message
+    # An idempotent replay is not new work and bypasses the cap.
+    replay, created = await harness.submit(area.id, key="quota-key")
+    assert created is False
+    assert replay.id == first.id
+    # The cap is per user.
+    other_area = await harness.add_area(owner=OTHER)
+    await harness.submit(other_area.id, owner=OTHER)
+    # Once one finishes, a slot frees up.
+    outcome = await harness.service.execute(first.id)
+    assert outcome.outcome is ExecutionOutcome.SUCCEEDED
+    await harness.submit(area.id)
+
+
+async def test_replay_survives_default_mode_change_and_aged_dates() -> None:
+    harness = Harness(default_mode=DataMode.HYBRID)
+    area = await harness.add_area()
+    first, _ = await harness.submit(area.id, mode=None, key="replay-key")
+    assert first.data_mode == "hybrid"
+
+    # Same repositories, but the configured default is now synthetic and the
+    # clock sits inside the archive lag for the original end date: a fresh
+    # submission would resolve a different mode and fail validation, while
+    # the replay must still return the original.
+    from dataclasses import replace
+
+    changed = AnalysisService(
+        analyses=harness.analyses,
+        areas=harness.areas,
+        unit_of_work=FakeUnitOfWork(),
+        config=replace(harness.service._config, default_mode=DataMode.SYNTHETIC),
+        enqueue=harness.enqueued.append,
+        provider_factory=lambda mode: harness.provider,  # type: ignore[arg-type,return-value]
+        clock=lambda: datetime(2026, 12, 10, 12, 0, tzinfo=UTC),
+    )
+    replay, created = await changed.submit(
+        OWNER,
+        name="Ikeja heat check",
+        area_id=area.id,
+        start_date=date(2026, 12, 1),
+        end_date=date(2026, 12, 7),
+        resolution_meters=500,
+        data_mode=None,
+        idempotency_key="replay-key",
+    )
+    assert created is False
+    assert replay.id == first.id
+    assert replay.data_mode == "hybrid"
+
+
+async def test_submit_rejects_dates_before_1940_in_every_mode() -> None:
+    harness = Harness()
+    area = await harness.add_area()
+    for mode in (DataMode.SYNTHETIC, DataMode.REAL, DataMode.HYBRID):
+        with pytest.raises(InvalidDateRangeError) as raised:
+            await harness.submit(area.id, start=date(1939, 12, 31), end=date(1940, 1, 5), mode=mode)
+        assert "1940-01-01" in raised.value.message
+    result, created = await harness.submit(
+        area.id, start=date(1940, 1, 1), end=date(1940, 1, 7), mode=DataMode.SYNTHETIC
+    )
+    assert created is True
+    assert result.start_date == date(1940, 1, 1)
+
+
+async def test_statistics_mean_is_area_weighted() -> None:
+    harness = Harness()
+    area = await harness.add_area()
+    submitted, _ = await harness.submit(area.id)
+    await harness.service.execute(submitted.id)
+    results = await harness.service.get_results(OWNER, submitted.id)
+    areas = [cell.area_km2 for cell in results.cells]
+    # Clipped edge cells make the areas unequal, which is what makes the
+    # weighting observable rather than a coincidence of equal cells.
+    assert len(set(areas)) > 1
+    weighted = round(
+        sum(cell.mean_celsius * cell.area_km2 for cell in results.cells) / sum(areas), 4
+    )
+    simple = round(sum(cell.mean_celsius for cell in results.cells) / len(results.cells), 4)
+    assert results.statistics["meanCelsius"] == weighted
+    assert weighted != simple
+    assert results.provenance["observationCount"] == 168
+
+
+async def test_fencing_token_blocks_transitions_from_a_stolen_attempt() -> None:
+    harness = Harness()
+    area = await harness.add_area()
+    submitted, _ = await harness.submit(area.id)
+    token = uuid.uuid4()
+    assert await harness.analyses.claim(submitted.id, FIXED_NOW, token) is True
+    wrong = uuid.uuid4()
+    from app.modules.analyses.models import AnalysisStage
+
+    assert (
+        await harness.analyses.set_stage(submitted.id, AnalysisStage.FETCHING, FIXED_NOW, wrong)
+        is False
+    )
+    assert await harness.analyses.fail(submitted.id, "X", "x", FIXED_NOW, wrong) is False
+    assert (
+        await harness.analyses.requeue_for_retry(
+            submitted.id, "X", "x", FIXED_NOW, FIXED_NOW, wrong
+        )
+        is None
+    )
+    assert await harness.analyses.complete(submitted.id, [], {}, {}, FIXED_NOW, wrong) is False
+    stored = harness.analyses.analyses[submitted.id]
+    assert stored.status == AnalysisStatus.RUNNING
+    assert stored.error_code is None
+    assert harness.analyses.cells.get(submitted.id) in (None, [])
+
+
+async def test_attempt_that_loses_its_claim_does_not_fail_the_row() -> None:
+    class StealingProvider:
+        def __init__(self, harness: Harness) -> None:
+            self.harness = harness
+            self.analysis_id: uuid.UUID | None = None
+            self.inner = SyntheticWeatherProvider(seed=42, version=1, clock=fixed_clock)
+
+        async def fetch_cell_temperatures(
+            self, request: WeatherRequest
+        ) -> tuple[CellTemperature, ...]:
+            assert self.analysis_id is not None
+            stored = self.harness.analyses.analyses[self.analysis_id]
+            # The sweeper reset the row and a newer attempt claimed it.
+            stored.attempt_token = uuid.uuid4()
+            return await self.inner.fetch_cell_temperatures(request)
+
+    harness = Harness()
+    provider = StealingProvider(harness)
+    harness.provider = provider
+    area = await harness.add_area()
+    submitted, _ = await harness.submit(area.id)
+    provider.analysis_id = submitted.id
+    outcome = await harness.service.execute(submitted.id)
+    assert outcome.outcome is ExecutionOutcome.NOT_CLAIMED
+    stored = harness.analyses.analyses[submitted.id]
+    assert stored.status == AnalysisStatus.RUNNING
+    assert stored.error_code is None
+
+
+async def test_inconsistent_provenance_fails_terminally() -> None:
+    from dataclasses import replace
+
+    class MixedProvenanceProvider:
+        def __init__(self) -> None:
+            self.inner = SyntheticWeatherProvider(seed=42, version=1, clock=fixed_clock)
+
+        async def fetch_cell_temperatures(
+            self, request: WeatherRequest
+        ) -> tuple[CellTemperature, ...]:
+            temperatures = await self.inner.fetch_cell_temperatures(request)
+            first, *rest = temperatures
+            shifted = replace(
+                first,
+                provenance=replace(first.provenance, retrieved_at=FIXED_NOW + timedelta(hours=1)),
+            )
+            return (shifted, *rest)
+
+    harness = Harness(provider=MixedProvenanceProvider())
+    area = await harness.add_area()
+    submitted, _ = await harness.submit(area.id)
+    outcome = await harness.service.execute(submitted.id)
+    assert outcome.outcome is ExecutionOutcome.FAILED
+    failed = await harness.service.get_analysis(OWNER, submitted.id)
+    assert failed.error_code == "PROVIDER_UNAVAILABLE"
+    assert failed.retry_count == 0
+
+
+async def test_worker_uses_submission_snapshot_not_edited_area() -> None:
+    harness = Harness()
+    area = await harness.add_area()
+    submitted, _ = await harness.submit(area.id)
+    stored = harness.analyses.analyses[submitted.id]
+    assert stored.area_geometry is not None
+    assert stored.queued_at == FIXED_NOW
+    # Editing the area after submission must not move the analysis.
+    shifted = shape(make_polygon(centre_longitude=3.49, centre_latitude=6.55))
+    area.geometry = from_shape(shifted, srid=4326)
+    outcome = await harness.service.execute(submitted.id)
+    assert outcome.outcome is ExecutionOutcome.SUCCEEDED
+    results = await harness.service.get_results(OWNER, submitted.id)
+    for cell in results.cells:
+        assert 3.385 <= cell.center_longitude <= 3.395
+        assert 6.445 <= cell.center_latitude <= 6.455
+
+
+async def test_soft_time_limit_and_database_loss_retry() -> None:
+    from celery.exceptions import SoftTimeLimitExceeded
+    from sqlalchemy.exc import OperationalError
+
+    for error in (
+        SoftTimeLimitExceeded(),
+        OperationalError("SELECT 1", {}, Exception("connection lost")),
+    ):
+        harness = Harness(provider=FailingProvider(error), max_retries=1)
+        area = await harness.add_area()
+        submitted, _ = await harness.submit(area.id)
+        first = await harness.service.execute(submitted.id)
+        assert first.outcome is ExecutionOutcome.RETRY_SCHEDULED
+        harness.now += timedelta(seconds=31)
+        second = await harness.service.execute(submitted.id)
+        assert second.outcome is ExecutionOutcome.FAILED
+
+
+async def test_sweeper_fails_poison_job_instead_of_resetting_forever() -> None:
+    harness = Harness(max_retries=2)
+    area = await harness.add_area()
+    submitted, _ = await harness.submit(area.id)
+    stored = harness.analyses.analyses[submitted.id]
+    stored.retry_count = 2
+    await harness.analyses.claim(submitted.id, FIXED_NOW - timedelta(minutes=30), uuid.uuid4())
+    harness.enqueued.clear()
+    enqueued = await harness.service.sweep_stale(
+        queued_cutoff=FIXED_NOW - timedelta(minutes=2),
+        running_cutoff=FIXED_NOW - timedelta(minutes=10),
+    )
+    assert enqueued == 0
+    assert stored.status == AnalysisStatus.FAILED
+    assert stored.error_code == "INTERNAL_ERROR"
+    assert stored.error_message == "Analysis worker was lost repeatedly."
+    assert stored.attempt_token is None

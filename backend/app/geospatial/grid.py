@@ -9,6 +9,11 @@ from shapely.ops import orient
 
 from app.core.errors import InvalidGeometryError, LimitExceededError
 
+# Clipped fragments below this area are slivers from an edge grazing a cell
+# corner: they carry a weather sample and a band for effectively no ground,
+# and their area would round to 0.000000 km2 at 6 decimal places.
+MIN_CELL_AREA_M2 = 1.0
+
 
 @dataclass(frozen=True)
 class GridCell:
@@ -65,7 +70,8 @@ def generate_grid(
     """Square cells in the local UTM CRS, clipped to the polygon, WGS84 out.
 
     Metres do not exist in degrees, so generation happens projected; only
-    the returned GeoJSON and centres are longitude/latitude.
+    the returned GeoJSON and centres are longitude/latitude. Clipped cells
+    under MIN_CELL_AREA_M2 (1 m2) are dropped as slivers.
     """
     projected, epsg = _project(polygon)
     to_wgs84 = Transformer.from_crs(f"EPSG:{epsg}", "EPSG:4326", always_xy=True)
@@ -85,7 +91,7 @@ def generate_grid(
                 cell_min_y + resolution_meters,
             )
             clipped = square.intersection(projected)
-            if clipped.is_empty or clipped.area <= 0:
+            if clipped.is_empty or clipped.area < MIN_CELL_AREA_M2:
                 continue
             if clipped.geom_type not in {"Polygon", "MultiPolygon"}:
                 continue

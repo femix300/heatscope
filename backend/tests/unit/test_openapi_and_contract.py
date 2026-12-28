@@ -308,3 +308,136 @@ def test_page_is_capped() -> None:
     assert PaginationParams(page=MAX_PAGE, limit=100).offset == (MAX_PAGE - 1) * 100
     with pytest.raises(ValidationError):
         PaginationParams(page=MAX_PAGE + 1)
+
+
+@pytest.mark.parametrize("resolution", [True, 500.0, "500"])
+def test_resolution_meters_must_be_a_strict_integer(resolution: object) -> None:
+    from app.modules.analyses.schemas import AnalysisCreate
+
+    with pytest.raises(ValidationError):
+        AnalysisCreate.model_validate(
+            {
+                "name": "Ikeja heat check",
+                "areaId": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
+                "startDate": "2026-11-01",
+                "endDate": "2026-11-07",
+                "resolutionMeters": resolution,
+            }
+        )
+
+
+async def test_results_carry_etag_and_honour_if_none_match(
+    app: FastAPI, client: AsyncClient
+) -> None:
+    from datetime import date
+
+    from app.modules.analyses.dependencies import get_analysis_service
+    from app.modules.analyses.service import (
+        AnalysisCellResult,
+        AnalysisResult,
+        AnalysisResults,
+    )
+
+    analysis_id = uuid.uuid4()
+    completed_at = datetime(2026, 12, 28, 12, 0, tzinfo=UTC)
+    cells = tuple(
+        AnalysisCellResult(
+            cell_index=index,
+            row=index,
+            column=index,
+            geometry={
+                "type": "Polygon",
+                "coordinates": [[[3.385, 6.445], [3.39, 6.445], [3.39, 6.45], [3.385, 6.445]]],
+            },
+            center_longitude=3.3875,
+            center_latitude=6.4475,
+            mean_celsius=30.0,
+            min_celsius=25.0,
+            max_celsius=35.0,
+            heat_band="moderate",
+            area_km2=0.25,
+        )
+        for index in range(40)
+    )
+    results = AnalysisResults(
+        analysis=AnalysisResult(
+            id=analysis_id,
+            name="Ikeja heat check",
+            area_id=uuid.uuid4(),
+            status="succeeded",
+            stage="completed",
+            data_mode="synthetic",
+            start_date=date(2026, 11, 1),
+            end_date=date(2026, 11, 7),
+            resolution_meters=500,
+            retry_count=0,
+            error_code=None,
+            error_message=None,
+            created_at=completed_at,
+            updated_at=completed_at,
+            started_at=completed_at,
+            completed_at=completed_at,
+        ),
+        statistics={
+            "meanCelsius": 30.0,
+            "minCelsius": 25.0,
+            "maxCelsius": 35.0,
+            "cellCount": len(cells),
+            "bandCounts": {"low": 0, "moderate": len(cells), "high": 0, "veryHigh": 0},
+        },
+        provenance={
+            "provider": "synthetic",
+            "dataMode": "synthetic",
+            "dataset": "heatscope-synthetic-v1",
+            "retrievedAt": "2026-12-28T12:00:00Z",
+            "startDate": "2026-11-01",
+            "endDate": "2026-11-07",
+            "containsSynthetic": True,
+            "sourceResolutionMeters": 500,
+            "syntheticSeed": 42,
+            "syntheticVersion": 1,
+            "attribution": None,
+            "cacheHit": False,
+            "observationCount": 168,
+        },
+        cells=cells,
+    )
+
+    class StubService:
+        async def get_results(self, owner_id: uuid.UUID, requested: uuid.UUID) -> AnalysisResults:
+            assert requested == analysis_id
+            return results
+
+    class StubUser:
+        id = uuid.uuid4()
+
+    app.dependency_overrides[get_analysis_service] = lambda: StubService()
+    app.dependency_overrides[get_current_user] = lambda: StubUser()
+    try:
+        first = await client.get(
+            f"/api/v1/analyses/{analysis_id}/results",
+            headers={"Accept-Encoding": "gzip"},
+        )
+        assert first.status_code == 200, first.text
+        etag = first.headers["etag"]
+        assert str(analysis_id) in etag
+        assert first.headers["cache-control"] == "private"
+        # The heatmap payload is well over the 1 KB gzip threshold.
+        assert first.headers.get("content-encoding") == "gzip"
+        assert first.json()["data"]["provenance"]["observationCount"] == 168
+
+        second = await client.get(
+            f"/api/v1/analyses/{analysis_id}/results",
+            headers={"If-None-Match": etag},
+        )
+        assert second.status_code == 304
+        assert second.content == b""
+        assert second.headers["etag"] == etag
+
+        stale = await client.get(
+            f"/api/v1/analyses/{analysis_id}/results",
+            headers={"If-None-Match": '"someone-elses-etag"'},
+        )
+        assert stale.status_code == 200
+    finally:
+        app.dependency_overrides.clear()

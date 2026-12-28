@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.middleware.gzip import GZipMiddleware
 
 from app.core.config import Settings, get_settings
 from app.core.envelope import error_envelope
@@ -150,16 +151,27 @@ def _install_middleware(app: FastAPI, settings: Settings, rate_limiter: RateLimi
         allow_origins=settings.cors_allowed_origins,
         allow_credentials=settings.cors_allow_credentials,
         allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-API-Key"],
+        allow_headers=[
+            "Authorization",
+            "Content-Type",
+            "Idempotency-Key",
+            "If-None-Match",
+            "X-API-Key",
+        ],
         expose_headers=[
             "Retry-After",
             "X-RateLimit-Limit",
             "X-RateLimit-Remaining",
+            "ETag",
             settings.request_id_header,
         ],
     )
     app.add_middleware(SecurityHeadersMiddleware, settings=settings)
     app.add_middleware(RequestIdMiddleware, header_name=settings.request_id_header)
+    # Added last, so it runs first: result heatmaps are the large payloads,
+    # and compressing at the edge covers every response over the threshold
+    # without handlers opting in one by one.
+    app.add_middleware(GZipMiddleware, minimum_size=1024)
 
 
 def _install_exception_handlers(app: FastAPI) -> None:

@@ -1,8 +1,8 @@
 import uuid
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Header, Path
-from fastapi.responses import JSONResponse
+from fastapi import APIRouter, Depends, Header, Path, Request
+from fastapi.responses import JSONResponse, Response
 
 from app.core.dependencies import require_json_content_type
 from app.core.envelope import (
@@ -34,10 +34,9 @@ _NOT_FOUND = (
 )
 _SUBMIT_VALIDATION = (
     "VALIDATION_ERROR for malformed fields, INVALID_DATE_RANGE for an "
-    "inverted, over-long, future, or too-recent range (the message names "
-    "the latest available end date), LIMIT_EXCEEDED when the bounding grid "
-    "would exceed the cell cap, or INVALID_GEOMETRY for an unusable stored "
-    "area. Details name the field where one applies."
+    "inverted, over-long, future, pre-1940, or too-recent range (the "
+    "message names the latest available end date), or INVALID_GEOMETRY "
+    "for an unusable stored area. Details name the field where one applies."
 )
 
 AnalysisIdPath = Annotated[
@@ -145,7 +144,9 @@ def _clean_idempotency_key(value: str | None) -> str | None:
         "cell count, then queues the analysis and returns 202 with the job "
         "representation immediately. Poll GET /analyses/{analysisId} for "
         "status and stage; fetch results after it succeeds. Submission is "
-        "rate limited to 20 per hour per user by default."
+        "rate limited to 20 per hour per user by default, and at most the "
+        "configured number of analyses (3 by default) may be queued or "
+        "running per user at once."
     ),
     response_model=Envelope[AnalysisResponse],
     dependencies=[Depends(require_json_content_type)],
@@ -167,7 +168,9 @@ def _clean_idempotency_key(value: str | None) -> str | None:
         ),
         409: error_response(
             "IDEMPOTENCY_CONFLICT: the Idempotency-Key was already used "
-            "with a different payload. LIMIT_EXCEEDED also returns 409."
+            "with a different payload. LIMIT_EXCEEDED: the bounding grid "
+            "would exceed the cell cap, or the per-user concurrent "
+            "analysis limit is already reached."
         ),
         413: payload_too_large_response(),
         415: unsupported_media_type_response(),
@@ -227,6 +230,21 @@ async def get_analysis(
     return JSONResponse(content=success_envelope(_analysis_body(result)))
 
 
+def _results_etag(results: AnalysisResults) -> str:
+    # A succeeded analysis never changes, so id plus completion time is a
+    # stable strong validator for exactly this result payload.
+    completed = results.analysis.completed_at
+    stamp = completed.isoformat() if completed is not None else "unknown"
+    return f'"{results.analysis.id}-{stamp}"'
+
+
+def _etag_matches(if_none_match: str | None, etag: str) -> bool:
+    if if_none_match is None:
+        return False
+    candidates = [candidate.strip() for candidate in if_none_match.split(",")]
+    return any(candidate == "*" or candidate.removeprefix("W/") == etag for candidate in candidates)
+
+
 @router.get(
     "/{analysisId}/results",
     summary="Get analysis results",
@@ -234,14 +252,29 @@ async def get_analysis(
         "Statistics, full provenance, and the GeoJSON heatmap feature "
         "collection. Available only after the analysis succeeds; earlier "
         "requests return 409 INVALID_STATE with the current status. "
-        "Synthetic content is labelled in provenance and on every cell."
+        "Synthetic content is labelled in provenance and on every cell. "
+        "Results are immutable once succeeded: the response carries an "
+        "ETag and Cache-Control: private, and a matching If-None-Match "
+        "returns 304. Large responses are gzip-compressed when the "
+        "client accepts it."
     ),
     response_model=Envelope[AnalysisResultsResponse],
     responses={
         200: {
             "model": Envelope[AnalysisResultsResponse],
             "description": "Statistics, provenance, and heatmap.",
+            "headers": {
+                "ETag": {
+                    "schema": {"type": "string"},
+                    "description": "Validator for this immutable result; send as If-None-Match.",
+                },
+                "Cache-Control": {
+                    "schema": {"type": "string"},
+                    "description": "private: results are per-user data.",
+                },
+            },
         },
+        304: {"description": "If-None-Match matched the current ETag; no body."},
         400: validation_response("VALIDATION_ERROR: analysisId is not a valid UUID."),
         401: unauthorized_response(_UNAUTHORIZED),
         404: error_response(_NOT_FOUND),
@@ -253,9 +286,14 @@ async def get_analysis(
     },
 )
 async def get_analysis_results(
+    request: Request,
     analysis_id: AnalysisIdPath,
     service: AnalysisServiceDep,
     current_user: CurrentUser,
-) -> JSONResponse:
+) -> Response:
     results = await service.get_results(current_user.id, analysis_id)
-    return JSONResponse(content=success_envelope(_results_body(results)))
+    etag = _results_etag(results)
+    headers = {"ETag": etag, "Cache-Control": "private"}
+    if _etag_matches(request.headers.get("if-none-match"), etag):
+        return Response(status_code=304, headers=headers)
+    return JSONResponse(content=success_envelope(_results_body(results)), headers=headers)
