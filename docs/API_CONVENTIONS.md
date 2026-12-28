@@ -71,8 +71,7 @@ GET  /api/v1/analysis/{id}/status     singular, and status is a field of the ana
 ```
 
 Explicit action exceptions, each justified because no resource model fits:
-`POST /auth/refresh`, `POST /auth/logout`, `POST /analyses/{analysisId}/retry`,
-`POST /alerts/mark-all-read`. Adding another action endpoint requires the same
+`POST /auth/refresh`, `POST /auth/logout`, `POST /alerts/mark-all-read`. Adding another action endpoint requires the same
 justification in the PR and an entry in this list.
 
 ## Methods and status codes
@@ -103,7 +102,7 @@ Status code discipline:
   the existence of other users' resources. This is the one deliberate exception to
   a strict 401/403 split, and it applies to user-owned resources only.
 - 409 for state conflicts: duplicate unique values, idempotency key reuse with a
-  different payload, retrying a job that is not in a retryable state.
+  different payload, requesting results before an analysis succeeds.
 - 413 for bodies over the size limit. 415 for an unsupported content type.
 - 429 for rate limiting, with a `Retry-After` header in seconds.
 - 500 for unexpected server errors. The body contains no internal detail.
@@ -165,7 +164,7 @@ result is a successful 200 with `"data": []`, never a 404.
   "data": {
     "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
     "status": "queued",
-    "progressPercent": 0,
+    "stage": "queued",
     "areaId": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
     "dataMode": "hybrid",
     "createdAt": "2026-12-24T18:31:00Z"
@@ -237,7 +236,7 @@ no longer needed is deprecated in this table and removed only in a new API versi
 | `METHOD_NOT_ALLOWED` | 405 | The path exists but not for this method. Response carries an `Allow` header listing the permitted methods. |
 | `CONFLICT` | 409 | Unique constraint violation, such as registering with an email that already has an account. |
 | `IDEMPOTENCY_CONFLICT` | 409 | Idempotency key was already used with a different request payload. |
-| `INVALID_STATE` | 409 | Operation not allowed in the resource's current state, such as retrying a running analysis or editing a rule that is being evaluated. |
+| `INVALID_STATE` | 409 | Operation not allowed in the resource's current state, such as requesting analysis results before the job succeeds. |
 | `LIMIT_EXCEEDED` | 409 | A per-user quota is reached, such as maximum saved areas or active monitoring rules. The message names the limit. Reserved: no per-user quota is enforced yet (saved areas included), so nothing returns this today. |
 | `PAYLOAD_TOO_LARGE` | 413 | Body exceeds the configured size limit. |
 | `UNSUPPORTED_MEDIA_TYPE` | 415 | Content type is not `application/json` on an endpoint that requires it. |
@@ -347,8 +346,8 @@ Mapping rules:
 ## Idempotency
 
 - `POST /api/v1/analyses` accepts an optional `Idempotency-Key` header: a
-  client-generated UUID, unique per intended submission. Clients that retry
-  submissions should always send one.
+  client-generated unique key (a UUID is recommended), unique per intended
+  submission. Clients that retry submissions should always send one.
 - First request with a key: the job is created and the response returned normally.
   The key, the owning user, and a hash of the request payload are stored with the
   job.
@@ -356,9 +355,9 @@ Mapping rules:
   returned with the same status code as the original response, whether it is still
   queued or long finished. No second job is created.
 - Same key with a different payload: 409 with `IDEMPOTENCY_CONFLICT`.
-- Keys are scoped per user. The same key value from two users is two unrelated
-  submissions. Keys are retained for at least 24 hours; after that a reused key is
-  treated as new.
+- Keys are scoped per user, enforced by a partial unique index on
+  `(owner_id, idempotency_key)`. The same key value from two users is two
+  unrelated submissions. Keys are retained with the analysis row.
 - Other POST endpoints are not idempotent in v1 and do not accept the header.
   Adding idempotency to another endpoint follows this same contract and updates
   this section.
@@ -378,7 +377,7 @@ configurable in settings:
 | Login per account | 5 requests per 15 minutes per account | `POST /auth/login` |
 | Register | 10 requests per hour per IP | `POST /auth/register` |
 | Refresh | 30 requests per hour per presented refresh token | `POST /auth/refresh` |
-| Analysis submission | 20 requests per hour per user | `POST /api/v1/analyses` (deferred until the endpoint exists) |
+| Analysis submission | 20 requests per hour per user | `POST /api/v1/analyses`, on top of the general bucket |
 | General authenticated | 300 requests per minute per user | All other `/api/v1` endpoints with a valid access token |
 | General unauthenticated | 60 requests per minute per IP | All other `/api/v1` endpoints without one; refresh and logout also count here |
 | API key traffic | 120 requests per minute per key | Deferred until API keys exist |
@@ -400,11 +399,12 @@ configurable in settings:
 ## Async job contract
 
 - Submitting an analysis returns 202 and the job representation immediately. The
-  client polls `GET /api/v1/analyses/{analysisId}` for `status` and
-  `progressPercent`.
+  client polls `GET /api/v1/analyses/{analysisId}` for `status` and `stage`.
+  Progress is a stage name (`queued`, `gridding`, `fetching`, `classifying`,
+  `persisting`, `completed`, `failed`), not a percentage.
 - Status values: `queued`, `running`, `succeeded`, `failed`. Terminal states are
-  `succeeded` and `failed`. A job in a terminal state never changes state again,
-  except `failed` returning to `queued` through an explicit retry.
+  `succeeded` and `failed` and never change state again. A failed analysis is
+  re-run by submitting a new one; there is no retry endpoint.
 - A failed job carries `errorCode` (from the catalogue) and `errorMessage` (safe to
   display) on the job representation. Provider failures during execution appear
   here, not as an HTTP error on the poll request; polling a failed job is a
@@ -415,8 +415,10 @@ configurable in settings:
 - Results include summary statistics, the GeoJSON feature collection of grid cells,
   the data mode, and full provenance. Every cell feature carries its temperature
   values, heat classification, and whether its value includes synthetic variation.
-- `POST /api/v1/analyses/{analysisId}/retry` is valid only from `failed`. From any
-  other state it returns 409 with `INVALID_STATE`.
+- Transient provider failures retry automatically with bounded backoff and the
+  job returns to `queued` between attempts, with `retryCount` incremented and
+  the last error visible. Validation and incomplete-data failures are terminal
+  immediately.
 
 ## Example contract: creating an analysis
 
@@ -425,7 +427,7 @@ Request:
 ```http
 POST /api/v1/analyses
 Authorization: Bearer <access-token>
-Idempotency-Key: 5f2b8c1e-6d3a-4c2b-9e1f-2a4b6c8d0e12
+Idempotency-Key: 00000000-0000-4000-8000-000000000001
 Content-Type: application/json
 ```
 
@@ -435,16 +437,19 @@ Content-Type: application/json
   "areaId": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
   "startDate": "2026-12-01",
   "endDate": "2026-12-24",
-  "resolutionMeters": 250,
+  "resolutionMeters": 500,
   "dataMode": "hybrid"
 }
 ```
 
 Field rules: `name` is 1 to 120 characters. `areaId` must reference an area owned
-by the caller, otherwise 404. `startDate` must not be after `endDate`, and the range
-must not exceed 92 days, otherwise `INVALID_DATE_RANGE`. `resolutionMeters` is an
-integer from 100 to 1000. `dataMode` is one of `real`, `synthetic`, `hybrid` and
-defaults to `hybrid` when omitted.
+by the caller, otherwise 404. `startDate` must not be after `endDate`, the range
+must not exceed 92 days, and real/hybrid end dates must not fall inside the
+archive lag (the error names the latest available date), otherwise
+`INVALID_DATE_RANGE`. `resolutionMeters` is an integer from 100 to 1000, and the
+bounding grid must fit the cell cap, otherwise `LIMIT_EXCEEDED`. `dataMode` is
+one of `real`, `synthetic`, `hybrid` and defaults to the configured provider
+(`hybrid` unless changed) when omitted.
 
 Response, 202 Accepted:
 
@@ -456,12 +461,14 @@ Response, 202 Accepted:
     "name": "Ikeja heat check, December 2026",
     "areaId": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
     "status": "queued",
-    "progressPercent": 0,
+    "stage": "queued",
     "dataMode": "hybrid",
     "startDate": "2026-12-01",
     "endDate": "2026-12-24",
-    "resolutionMeters": 250,
+    "resolutionMeters": 500,
+    "retryCount": 0,
     "createdAt": "2026-12-24T18:31:00Z",
+    "updatedAt": "2026-12-24T18:31:00Z",
     "startedAt": null,
     "completedAt": null,
     "errorCode": null,

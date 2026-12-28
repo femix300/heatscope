@@ -212,7 +212,7 @@ for authenticated traffic, returning 429 with the standard error envelope and a
 | Login | 5 attempts per 15 minutes per account, 10 per minute per IP |
 | Register | 10 per hour per IP |
 | Refresh | 30 per hour per presented refresh token |
-| Analysis submission | 20 per hour per user (deferred: no analysis endpoint yet) |
+| Analysis submission | 20 per hour per user, on top of the general bucket |
 | General authenticated API | 300 requests per minute per user |
 | API key traffic | 120 requests per minute per key (deferred: no API keys yet) |
 | Unauthenticated API | 60 requests per minute per IP |

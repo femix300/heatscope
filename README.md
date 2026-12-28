@@ -12,7 +12,10 @@ CI. Authentication (register, login, refresh rotation, logout) and owner-scoped
 areas with GeoJSON polygon validation are implemented under `/api/v1`. The data
 layer is in place: Open-Meteo, deterministic synthetic, and hybrid weather
 providers with per-cell provenance, grid generation in a projected CRS, and heat
-classification. Temperature analysis jobs and monitoring land in later phases. The Angular frontend arrives in
+classification. Async temperature analyses are implemented: submit an area and
+date range, a Celery worker runs grid generation, the weather provider, and
+classification, and results return statistics, provenance, and a GeoJSON
+heatmap. Monitoring lands in a later phase. The Angular frontend arrives in
 Phase 5.
 
 ## Stack

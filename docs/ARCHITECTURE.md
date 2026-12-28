@@ -407,10 +407,14 @@ persisted job, not a fire-and-forget task.
 
 1. `POST /api/v1/analyses` validates the request, resolves the area (which must
    belong to the caller), and checks submission limits.
-2. The service inserts an analysis row in state `QUEUED` with the full request
-   configuration: area, date range, resolution, data mode, idempotency key if
-   supplied, and the synthetic seed derived deterministically from the
-   configuration.
+2. The service validates cheaply before enqueueing: ownership, date range
+   (including the archive-lag rule for real/hybrid modes), resolution bounds,
+   and the bounding-grid cell-count pre-check, so oversized or too-recent work
+   is rejected at the API instead of in the worker. It then inserts an
+   analysis row in state `QUEUED` with the full request configuration: area,
+   date range, resolution, data mode, and the idempotency key and payload hash
+   if supplied. The synthetic seed and version come from configuration and are
+   recorded in provenance at completion.
 3. The service enqueues the Celery task carrying only the analysis ID, then
    returns 202 with the job representation. The row is committed before the task
    is enqueued, so a worker can never pick up a task for a job that does not exist
@@ -423,37 +427,47 @@ persisted job, not a fire-and-forget task.
 
 ### Execution stages
 
-The worker runs these stages in order, updating progress on the job row as it goes.
-Each stage is a function in the service or geospatial layer that can be unit tested
-without Celery.
+The worker runs these stages in order, updating the stage name on the job row as
+it goes. Progress is a stage name, not a percentage: the pipeline has discrete
+steps and a number would claim precision the worker does not have. Each stage is
+a function in the service or geospatial layer that can be unit tested without
+Celery.
 
-1. **Claim.** Transition `QUEUED -> RUNNING` with a conditional update that only
-   succeeds from `QUEUED` (or from a stale `RUNNING` whose heartbeat has expired).
-   This is what prevents two workers, or a retry racing the original, from running
-   the same job twice.
+1. **Claim.** Transition `QUEUED -> RUNNING` with one conditional update that
+   only succeeds from `QUEUED`. This is what prevents two workers, or duplicate
+   task delivery, from running the same job twice or duplicating its cells. A
+   stale `RUNNING` row whose heartbeat has expired is first reset to `QUEUED`
+   by the sweeper (below), never claimed directly.
 2. **Load and validate.** Load the analysis and its area. Re-validate the stored
    geometry; stored data is not assumed valid forever.
 3. **Generate grid.** Build grid cells over the polygon at the requested
-   resolution, in a projected CRS, capped at the maximum cell count. Progress: 20%.
+   resolution, in a projected CRS, capped at the maximum cell count. Stage: `gridding`.
 4. **Fetch weather.** Call the configured provider for the date range and the
-   area's bounding region. External calls have explicit timeouts. Progress: 50%.
-5. **Apply synthetic variation** when the data mode requires it, using the stored
-   seed so a retry reproduces identical cells. Progress: 65%.
+   grid cell centres. External calls have explicit timeouts. Stage: `fetching`.
+5. **Apply synthetic variation** when the data mode requires it, inside the
+   hybrid provider, using the configured seed so a retry reproduces identical
+   cells.
 6. **Compute statistics and classification.** Mean, minimum, maximum, and the
-   heat classification per cell and for the area overall. Progress: 80%.
+   heat classification per cell and area-weighted statistics overall. Stage:
+   `classifying`.
 7. **Persist results.** Replace any previous cells for this analysis and write the
    new cells, summary statistics, and provenance in one transaction. Replacing
    rather than appending is what makes a retry after a partial failure safe.
-   Progress: 95%.
-8. **Complete.** Transition to `SUCCEEDED` with completion timestamp. Progress:
-   100%.
+   Stage: `persisting`. Cells are stored as `geometry(MultiPolygon, 4326)`
+   because a clipped cell can split into a MultiPolygon.
+8. **Complete.** Transition to `SUCCEEDED` with completion timestamp, in the
+   same transaction as the cells. Stage: `completed`.
 
-On failure, the job records the error code, a safe message, and the stage that
-failed. Transient provider failures retry with bounded exponential backoff (three
-attempts maximum, recorded in `retry_count`). Validation failures and limit
-violations do not retry; retrying them cannot succeed. After the final attempt the
-job transitions to `FAILED`. A failed job can be retried explicitly through the API,
-which resets it to `QUEUED` and increments the retry count.
+On failure, the job records the error code and a safe message. Only transient
+provider failures retry, with bounded exponential backoff through Celery
+(`ANALYSIS_MAX_RETRIES`, recorded in `retry_count`); the row returns to `QUEUED`
+between attempts. Validation, geometry, limit, and incomplete-data failures are
+terminal immediately, because retrying them can never succeed. After the final
+attempt the job transitions to `FAILED`. A failed analysis is re-run by
+submitting a new one, not by resurrecting the old row, so history stays honest;
+there is no retry endpoint. A Beat sweeper every five minutes re-enqueues
+`QUEUED` rows whose task was lost and resets `RUNNING` rows whose heartbeat is
+older than the Celery soft time limit (a dead worker) back to `QUEUED`.
 
 ### Job state machine
 
@@ -463,9 +477,10 @@ Cancellation is not supported in v1 and is not represented as a state.
 - `QUEUED -> RUNNING` on claim.
 - `RUNNING -> SUCCEEDED` on completion.
 - `RUNNING -> FAILED` on final failure.
-- `FAILED -> QUEUED` on explicit retry through the API.
-- `RUNNING -> QUEUED` only by the stale-job sweeper when the heartbeat is older
-  than the configured threshold, meaning the worker died mid-job.
+- `RUNNING -> QUEUED` on a transient provider failure with retries left.
+- `RUNNING -> QUEUED` by the stale-job sweeper when the heartbeat is older
+  than the soft time limit, meaning the worker died mid-job.
+- `FAILED` and `SUCCEEDED` are terminal; neither ever changes state again.
 
 Every transition is a conditional update from the expected current state. Code
 never sets a state unconditionally. Timestamps recorded: `created_at`,
@@ -570,9 +585,11 @@ Implementations:
 Provenance is recorded on every analysis and returned by the API: provider name,
 dataset or model, retrieval timestamp, requested date range, data mode (`real`,
 `synthetic`, or `hybrid`), synthetic seed and generator version when applicable,
-and attribution. Source spatial resolution is deferred to Phase 4 persistence
-(the field exists but is not populated yet). A result without provenance is
-not a finished result.
+attribution, source spatial resolution (the ERA5 archive grid, 25 km, for
+real/hybrid; the analysis resolution for synthetic), and whether the real
+baseline came from the Redis cache. Provenance is persisted on the analysis row
+as JSONB and returned with the results. A result without provenance is not a
+finished result.
 
 Synthetic labelling is an architectural rule, not a copywriting choice. The data
 mode is a field in the API response, the legend in the UI states which parts are
@@ -580,15 +597,26 @@ modelled, and exports carry the same field. No code path presents synthetic valu
 as measurements.
 
 Adding a provider means implementing the protocol and registering it in the
-weather factory (`integrations/weather/factory.py`), which the Phase 4
-composition root will call. Services do not change. A provider that cannot honour the
-normalised contract does not get added until it can.
+weather factory (`integrations/weather/factory.py`), which the analysis
+composition root calls with the mode the analysis was submitted with; the
+configured provider is only the default for submissions that do not choose a
+mode. Services do not change. A provider that cannot honour the normalised
+contract does not get added until it can.
+
+The archive lags real time. Verified live on 2026-12-28: ERA5 was complete
+through 2026-12-22 (six days earlier) for Lagos, returned the snapped grid
+point 6.5, 3.5 for a 6.5, 3.39 request, and returned nulls for later days.
+Real/hybrid submissions with an end date inside `OPEN_METEO_ARCHIVE_LAG_DAYS`
+(default 6) are rejected at submission with the latest available date named,
+instead of failing asynchronously as incomplete data.
 
 ## Caching rules
 
-- No weather response cache exists yet; caching is deferred to Phase 4, when
-  the analysis job decides what is worth caching. The rules below govern it
-  when it lands.
+- The weather cache holds the Open-Meteo baseline series summary only,
+  cache-aside in Redis, keyed by model, centroid rounded to 4 decimals, and
+  date range, with a 90-day default TTL (`WEATHER_CACHE_TTL_SECONDS`).
+  Synthetic offsets are deterministic, recomputed per analysis, and never
+  cached as if they were measurements. Cache hits are recorded in provenance.
 - Cache only what is expensive and safe to be briefly stale: provider responses for
   identical region and date range, and read-heavy reference data. User-owned
   mutable data (areas, rules, alerts) is read from Postgres; it is fast enough and
@@ -596,8 +624,7 @@ normalised contract does not get added until it can.
 - Cache-aside pattern: check Redis, on miss load from the source, store with a TTL,
   return. Every cache entry has a TTL; there are no immortal keys. Provider
   responses for historical date ranges are effectively immutable and get a long
-  TTL (default 7 days). Anything derived from user data gets a short TTL or no
-  cache.
+  TTL. Anything derived from user data gets a short TTL or no cache.
 - Cache keys are namespaced and versioned: `heatscope:v1:weather:<hash of request>`.
   Changing the cached shape means bumping the version segment, not hoping old
   entries expire before they are read.

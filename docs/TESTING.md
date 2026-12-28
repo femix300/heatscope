@@ -190,7 +190,7 @@ Analyses and the job lifecycle:
   job; a different key creates a second analysis.
 - Provider failure marks the job failed or schedules a retry per policy, records a
   safe error code, and never leaves a job stuck in running.
-- Retrying a failed job does not duplicate result cells.
+- Duplicate task delivery and automatic retries do not duplicate result cells; the conditional claim decides which delivery runs.
 - Results contain summary statistics, heat classification, GeoJSON cells, and full
   provenance: source, dataset, retrieval time, resolution, real/synthetic/hybrid
   flag, synthetic seed and version where applicable.
