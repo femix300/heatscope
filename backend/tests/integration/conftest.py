@@ -32,18 +32,31 @@ async def clean_database(integration_settings: Settings) -> AsyncIterator[None]:
     engine = create_async_engine(database_url)
     async with engine.begin() as connection:
         await connection.execute(
-            text("TRUNCATE refresh_sessions, areas, users RESTART IDENTITY CASCADE")
+            text(
+                "TRUNCATE analysis_cells, analyses, refresh_sessions, areas, users "
+                "RESTART IDENTITY CASCADE"
+            )
         )
     await engine.dispose()
     yield
 
 
 @pytest.fixture
-def api_app(integration_settings: Settings, clean_database: None) -> FastAPI:
+def enqueued_analyses() -> list[object]:
+    return []
+
+
+@pytest.fixture
+def api_app(
+    integration_settings: Settings,
+    clean_database: None,
+    enqueued_analyses: list[object],
+) -> FastAPI:
     return create_app(
         settings=integration_settings,
         readiness_checks={},
         rate_limiter=InMemoryRateLimiter(),
+        analysis_enqueue=enqueued_analyses.append,
     )
 
 

@@ -1,6 +1,13 @@
 import uuid
 from datetime import UTC, datetime
+from typing import Any
 
+from app.modules.analyses.models import (
+    Analysis,
+    AnalysisCell,
+    AnalysisStage,
+    AnalysisStatus,
+)
 from app.modules.areas.models import Area
 from app.modules.auth.models import RefreshSession, User
 
@@ -112,3 +119,136 @@ class FakeAreaRepository:
 
     async def delete(self, area: Area) -> None:
         del self.areas[area.id]
+
+
+class FakeAnalysisRepository:
+    """In-memory analyses with the same conditional-transition semantics."""
+
+    def __init__(self) -> None:
+        self.analyses: dict[uuid.UUID, Analysis] = {}
+        self.cells: dict[uuid.UUID, list[AnalysisCell]] = {}
+
+    async def create(self, analysis: Analysis) -> Analysis:
+        now = datetime.now(UTC)
+        analysis.created_at = now
+        analysis.updated_at = now
+        self.analyses[analysis.id] = analysis
+        return analysis
+
+    async def get_by_id_for_owner(
+        self, analysis_id: uuid.UUID, owner_id: uuid.UUID
+    ) -> Analysis | None:
+        analysis = self.analyses.get(analysis_id)
+        if analysis is None or analysis.owner_id != owner_id:
+            return None
+        return analysis
+
+    async def get_by_id(self, analysis_id: uuid.UUID) -> Analysis | None:
+        return self.analyses.get(analysis_id)
+
+    async def get_by_idempotency_key(
+        self, owner_id: uuid.UUID, idempotency_key: str
+    ) -> Analysis | None:
+        return next(
+            (
+                a
+                for a in self.analyses.values()
+                if a.owner_id == owner_id and a.idempotency_key == idempotency_key
+            ),
+            None,
+        )
+
+    async def claim(self, analysis_id: uuid.UUID, now: datetime) -> bool:
+        analysis = self.analyses.get(analysis_id)
+        if analysis is None or analysis.status != AnalysisStatus.QUEUED:
+            return False
+        analysis.status = AnalysisStatus.RUNNING
+        analysis.stage = AnalysisStage.GRIDDING
+        analysis.started_at = now
+        analysis.heartbeat_at = now
+        analysis.completed_at = None
+        return True
+
+    async def set_stage(self, analysis_id: uuid.UUID, stage: AnalysisStage, now: datetime) -> bool:
+        analysis = self.analyses.get(analysis_id)
+        if analysis is None or analysis.status != AnalysisStatus.RUNNING:
+            return False
+        analysis.stage = stage
+        analysis.heartbeat_at = now
+        return True
+
+    async def complete(
+        self,
+        analysis_id: uuid.UUID,
+        cells: list[AnalysisCell],
+        provenance: dict[str, Any],
+        statistics: dict[str, Any],
+        now: datetime,
+    ) -> bool:
+        analysis = self.analyses.get(analysis_id)
+        if analysis is None or analysis.status != AnalysisStatus.RUNNING:
+            return False
+        self.cells[analysis_id] = list(cells)
+        analysis.status = AnalysisStatus.SUCCEEDED
+        analysis.stage = AnalysisStage.COMPLETED
+        analysis.provenance = provenance
+        analysis.statistics = statistics
+        analysis.error_code = None
+        analysis.error_message = None
+        analysis.completed_at = now
+        analysis.heartbeat_at = now
+        return True
+
+    async def fail(
+        self, analysis_id: uuid.UUID, error_code: str, error_message: str, now: datetime
+    ) -> bool:
+        analysis = self.analyses.get(analysis_id)
+        if analysis is None or analysis.status != AnalysisStatus.RUNNING:
+            return False
+        analysis.status = AnalysisStatus.FAILED
+        analysis.stage = AnalysisStage.FAILED
+        analysis.error_code = error_code
+        analysis.error_message = error_message
+        analysis.completed_at = now
+        analysis.heartbeat_at = now
+        return True
+
+    async def requeue_for_retry(
+        self, analysis_id: uuid.UUID, error_code: str, error_message: str, now: datetime
+    ) -> int | None:
+        analysis = self.analyses.get(analysis_id)
+        if analysis is None or analysis.status != AnalysisStatus.RUNNING:
+            return None
+        analysis.status = AnalysisStatus.QUEUED
+        analysis.stage = AnalysisStage.QUEUED
+        analysis.retry_count += 1
+        analysis.error_code = error_code
+        analysis.error_message = error_message
+        analysis.started_at = None
+        analysis.heartbeat_at = now
+        return analysis.retry_count
+
+    async def list_cells(self, analysis_id: uuid.UUID) -> list[AnalysisCell]:
+        return sorted(self.cells.get(analysis_id, []), key=lambda cell: cell.cell_index)
+
+    async def list_stale_queued(self, cutoff: datetime, limit: int) -> list[uuid.UUID]:
+        return [
+            a.id
+            for a in self.analyses.values()
+            if a.status == AnalysisStatus.QUEUED and a.created_at < cutoff
+        ][:limit]
+
+    async def reset_stale_running(self, cutoff: datetime, now: datetime) -> list[uuid.UUID]:
+        reset: list[uuid.UUID] = []
+        for analysis in self.analyses.values():
+            if (
+                analysis.status == AnalysisStatus.RUNNING
+                and analysis.heartbeat_at is not None
+                and analysis.heartbeat_at < cutoff
+            ):
+                analysis.status = AnalysisStatus.QUEUED
+                analysis.stage = AnalysisStage.QUEUED
+                analysis.started_at = None
+                analysis.heartbeat_at = now
+                reset.append(analysis.id)
+        return reset

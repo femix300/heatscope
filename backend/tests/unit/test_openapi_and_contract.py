@@ -96,6 +96,9 @@ async def test_openapi_describes_envelope_errors_and_bearer(client: AsyncClient)
         ("get", "/api/v1/areas/{areaId}"),
         ("patch", "/api/v1/areas/{areaId}"),
         ("delete", "/api/v1/areas/{areaId}"),
+        ("post", "/api/v1/analyses"),
+        ("get", "/api/v1/analyses/{analysisId}"),
+        ("get", "/api/v1/analyses/{analysisId}/results"),
     ):
         assert operations[key]["security"] == [{"BearerAuth": []}], key
     for key in (
@@ -115,6 +118,12 @@ async def test_openapi_describes_envelope_errors_and_bearer(client: AsyncClient)
     assert position["minItems"] == position["maxItems"] == 2
     assert schemas["AreaResponse"]["properties"]["geometry"]["$ref"].endswith("/PolygonGeometry")
     assert "displayName" in schemas["RegisterRequest"]["properties"]
+    assert "202" in operations[("post", "/api/v1/analyses")]["responses"]
+    analysis_properties = schemas["AnalysisResponse"]["properties"]
+    assert "stage" in analysis_properties
+    assert "progressPercent" not in analysis_properties
+    assert "areaId" in schemas["AnalysisCreate"]["properties"]
+    assert "dataMode" in schemas["AnalysisCreate"]["properties"]
     assert "display_name" not in schemas["RegisterRequest"]["properties"]
 
     parameters = {
