@@ -287,7 +287,7 @@ async def test_transient_provider_failure_requeues_until_retries_exhausted() -> 
     assert provider.calls == 3
 
 
-async def test_incomplete_provider_data_is_terminal_immediately() -> None:
+async def test_non_retryable_provider_data_is_terminal_immediately() -> None:
     provider = FailingProvider(ProviderUnavailableError("incomplete", retryable=False))
     harness = Harness(provider=provider)
     area = await harness.add_area()

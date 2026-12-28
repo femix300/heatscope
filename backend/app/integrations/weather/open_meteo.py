@@ -65,16 +65,25 @@ class OpenMeteoProvider:
         self._sleep = sleep
         self._cache = cache
 
-    async def _fetch_summary(self, request: WeatherRequest) -> tuple[TemperatureSummary, bool]:
+    async def _fetch_summary(
+        self, request: WeatherRequest
+    ) -> tuple[TemperatureSummary, bool, datetime]:
         latitude = sum(cell.latitude for cell in request.cells) / len(request.cells)
         longitude = sum(cell.longitude for cell in request.cells) / len(request.cells)
         cache_key = baseline_cache_key(
-            MODEL, latitude, longitude, request.start_date, request.end_date
+            MODEL,
+            latitude,
+            longitude,
+            request.start_date,
+            request.end_date,
+            base_url=self._base_url,
         )
+        expected_hours = ((request.end_date - request.start_date).days + 1) * 24
         if self._cache is not None:
-            cached = await self._cache.get(cache_key)
+            cached = await self._cache.get(cache_key, expected_hours)
             if cached is not None:
-                return cached, True
+                summary, retrieved_at = cached
+                return summary, True, retrieved_at
         params = {
             "latitude": f"{latitude:.6f}",
             "longitude": f"{longitude:.6f}",
@@ -120,9 +129,10 @@ class OpenMeteoProvider:
                         retryable=False,
                     )
                 summary = self._parse_summary(response, request.start_date, request.end_date)
+                retrieved_at = self._clock()
                 if self._cache is not None:
-                    await self._cache.set(cache_key, summary)
-                return summary, False
+                    await self._cache.set(cache_key, summary, retrieved_at)
+                return summary, False, retrieved_at
         raise ProviderUnavailableError("Open-Meteo is unavailable after retries.") from last_error
 
     @staticmethod
@@ -143,15 +153,16 @@ class OpenMeteoProvider:
         # partial, shifted, or differently-unit-ed series must fail rather
         # than be summarised as if it were complete.
         expected_hours = ((end_date - start_date).days + 1) * 24
-        if (
-            units != "\u00b0C"
-            or not isinstance(times, list)
-            or not isinstance(temperatures, list)
-            or len(times) != expected_hours
-            or len(temperatures) != expected_hours
-        ):
+        if units != "\u00b0C" or not isinstance(times, list) or not isinstance(temperatures, list):
             raise ProviderUnavailableError(
-                "Open-Meteo returned incomplete temperature observations.", retryable=False
+                "Open-Meteo returned an unexpected response shape.", retryable=False
+            )
+        if len(times) != expected_hours or len(temperatures) != expected_hours:
+            # A short series is the archive still publishing (ERA5 lags
+            # real time), so it retries; a malformed or implausible series
+            # below fails identically forever and stays terminal.
+            raise ProviderUnavailableError(
+                "Open-Meteo returned incomplete temperature observations.", retryable=True
             )
         window_start = datetime(start_date.year, start_date.month, start_date.day, tzinfo=UTC)
         values: list[float] = []
@@ -162,9 +173,14 @@ class OpenMeteoProvider:
                     "Open-Meteo returned observations outside the requested window.",
                     retryable=False,
                 )
+            if value is None:
+                # Null hours are unpublished archive data, not bad data.
+                raise ProviderUnavailableError(
+                    "Open-Meteo returned incomplete temperature observations.", retryable=True
+                )
             if isinstance(value, bool) or not isinstance(value, int | float):
                 raise ProviderUnavailableError(
-                    "Open-Meteo returned incomplete temperature observations.", retryable=False
+                    "Open-Meteo returned an unexpected response shape.", retryable=False
                 )
             try:
                 number = float(value)
@@ -186,12 +202,12 @@ class OpenMeteoProvider:
             max_cells=self._max_cells,
             today=self._clock().date(),
         )
-        summary, cache_hit = await self._fetch_summary(request)
+        summary, cache_hit, retrieved_at = await self._fetch_summary(request)
         provenance = Provenance(
             provider="open_meteo",
             data_mode=DataMode.REAL,
             dataset=DATASET,
-            retrieved_at=self._clock(),
+            retrieved_at=retrieved_at,
             start_date=request.start_date,
             end_date=request.end_date,
             contains_synthetic=False,
