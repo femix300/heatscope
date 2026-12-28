@@ -350,6 +350,7 @@ class RateLimitMiddleware:
         self._login_path = f"{prefix}/auth/login"
         self._register_path = f"{prefix}/auth/register"
         self._refresh_path = f"{prefix}/auth/refresh"
+        self._analyses_path = f"{prefix}/analyses"
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http" or not self.settings.rate_limit_enabled:
@@ -467,9 +468,20 @@ class RateLimitMiddleware:
         if path == prefix or path.startswith(f"{prefix}/"):
             user_id = self._authenticated_user_id(request)
             if user_id is not None:
-                return [
-                    ("general_user", user_id, settings.rate_limit_default_per_minute, 60)
-                ], receive
+                checks = [("general_user", user_id, settings.rate_limit_default_per_minute, 60)]
+                if scope["method"] == "POST" and path == self._analyses_path:
+                    # Submission is the expensive operation; it gets its own
+                    # hourly bucket on top of the general one. The specific
+                    # bucket is last so its headers are the ones reported.
+                    checks.append(
+                        (
+                            "analysis_submit",
+                            user_id,
+                            settings.rate_limit_analysis_submit_per_hour,
+                            3600,
+                        )
+                    )
+                return checks, receive
             return [
                 (
                     "general_ip",

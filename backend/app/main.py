@@ -37,8 +37,10 @@ from app.core.middleware import (
 from app.core.rate_limit import RateLimiter, RedisRateLimiter
 from app.core.security import BoundedPasswordHasher, PasswordHashing
 from app.db.session import create_engine, create_session_factory
+from app.modules.analyses.router import router as analyses_router
 from app.modules.areas.router import router as areas_router
 from app.modules.auth.router import router as auth_router
+from app.workers.celery_app import create_celery_app
 
 logger = get_logger("app.main")
 ReadinessCheck = Callable[[], Awaitable[bool]]
@@ -49,6 +51,7 @@ def create_app(
     readiness_checks: Mapping[str, ReadinessCheck] | None = None,
     rate_limiter: RateLimiter | None = None,
     password_hasher: PasswordHashing | None = None,
+    analysis_enqueue: Callable[[Any], None] | None = None,
 ) -> FastAPI:
     resolved_settings = settings or get_settings()
     configure_logging(resolved_settings)
@@ -71,6 +74,10 @@ def create_app(
         openapi_tags=[
             {"name": "auth", "description": "Accounts, login, and refresh sessions."},
             {"name": "areas", "description": "User-owned study areas."},
+            {
+                "name": "analyses",
+                "description": "Async heat analyses: submit, poll, and fetch results.",
+            },
         ],
         lifespan=lifespan,
     )
@@ -81,6 +88,9 @@ def create_app(
     # One hasher per worker so the hashing concurrency bound is shared across
     # requests instead of resetting per request.
     app.state.password_hasher = password_hasher or BoundedPasswordHasher()
+    app.state.celery_app = create_celery_app(resolved_settings)
+    # Tests inject a recording enqueue so submission never needs a broker.
+    app.state.analysis_enqueue = analysis_enqueue
     app.state.readiness_checks = (
         dict(readiness_checks)
         if readiness_checks is not None
@@ -93,6 +103,7 @@ def create_app(
     api_router = APIRouter()
     api_router.include_router(auth_router)
     api_router.include_router(areas_router)
+    api_router.include_router(analyses_router)
     app.include_router(api_router, prefix=resolved_settings.api_v1_prefix)
     _install_openapi(app, resolved_settings)
     return app
@@ -249,6 +260,8 @@ def _validation_issue(issue: Mapping[str, Any]) -> str:
             return "Must be a boolean."
         case "uuid_parsing":
             return "Must be a valid UUID."
+        case "date_parsing" | "date_type":
+            return "Must be a date in YYYY-MM-DD format."
         case "dict_type" | "model_attributes_type" | "model_type":
             return "Must be an object."
         case "list_type":
