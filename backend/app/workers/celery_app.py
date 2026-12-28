@@ -8,6 +8,7 @@ def create_celery_app(settings: Settings) -> Celery:
         settings.app_name,
         broker=settings.effective_celery_broker_url,
         backend=settings.effective_celery_result_backend,
+        include=["app.workers.tasks"],
     )
     celery_app.conf.update(
         task_time_limit=settings.celery_task_time_limit_seconds,
@@ -18,8 +19,28 @@ def create_celery_app(settings: Settings) -> Celery:
         task_track_started=True,
         broker_connection_retry_on_startup=True,
         result_expires=3600,
+        # Postgres owns job status; the sweeper only re-enqueues work whose
+        # task was lost or whose worker died, and the atomic claim makes
+        # duplicate delivery harmless.
+        beat_schedule={
+            "sweep-stale-analyses": {
+                "task": "analyses.sweep_stale",
+                "schedule": 300.0,
+            }
+        },
     )
     return celery_app
 
 
-celery_app = create_celery_app(get_settings())
+def _default_celery_app() -> Celery:
+    try:
+        return create_celery_app(get_settings())
+    except Exception:
+        # Importing this module (the API composition root does, for the
+        # factory) must not require a full worker environment. The worker
+        # CLI runs with real settings and builds the configured app; an
+        # unconfigured app here only fails if something tries to use it.
+        return Celery("heatscope", include=["app.workers.tasks"])
+
+
+celery_app = _default_celery_app()
