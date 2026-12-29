@@ -488,3 +488,28 @@ async def test_in_memory_limiter_window_rollover() -> None:
     assert denied.retry_after_seconds == 20
     now[0] += 21
     assert (await limiter.check("bucket", "identity", 1, 60)).allowed is True
+
+
+async def test_analysis_submit_bucket_is_per_user_and_specific(settings: Settings) -> None:
+    limited = with_limits(
+        settings,
+        rate_limit_default_per_minute=100,
+        rate_limit_analysis_submit_per_hour=2,
+    )
+    token = create_access_token(limited, uuid.uuid4(), "user")
+    other_token = create_access_token(limited, uuid.uuid4(), "user")
+    async with client_for(make_app(limited)) as client:
+        headers = {"Authorization": f"Bearer {token}"}
+        first = await client.post("/api/v1/analyses", json={}, headers=headers)
+        # The specific bucket is last, so its limit is the one reported.
+        assert first.headers["x-ratelimit-limit"] == "2"
+        assert (await client.post("/api/v1/analyses", json={}, headers=headers)).status_code == 200
+        assert (await client.post("/api/v1/analyses", json={}, headers=headers)).status_code == 429
+        # Reads and other users are unaffected by the submit bucket.
+        assert (await client.get("/api/v1/analyses", headers=headers)).status_code == 200
+        other = await client.post(
+            "/api/v1/analyses",
+            json={},
+            headers={"Authorization": f"Bearer {other_token}"},
+        )
+        assert other.status_code == 200

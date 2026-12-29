@@ -49,7 +49,9 @@ class HybridWeatherProvider:
         if {cell.cell_index for cell in baseline} != set(cells_by_index) or len(baseline) != len(
             request.cells
         ):
-            raise ProviderUnavailableError("Real provider returned an incomplete set of cells.")
+            raise ProviderUnavailableError(
+                "Real provider returned an incomplete set of cells.", retryable=False
+            )
         results: list[CellTemperature] = []
         for cell_temperature in baseline:
             cell = cells_by_index[cell_temperature.cell_index]
@@ -59,7 +61,8 @@ class HybridWeatherProvider:
                 provider="hybrid",
                 data_mode=DataMode.HYBRID,
                 dataset=(f"{cell_temperature.provenance.dataset} + {self._synthetic.dataset}"),
-                retrieved_at=self._clock(),
+                # retrieved_at stays the baseline's: on a cache hit that is
+                # when the real data was fetched, not when this ran.
                 contains_synthetic=True,
                 synthetic_seed=self._synthetic.seed,
                 synthetic_version=self._synthetic.version,

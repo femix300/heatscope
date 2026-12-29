@@ -195,8 +195,10 @@ async def test_open_meteo_incomplete_observations_are_rejected() -> None:
             },
         )
 
-    with pytest.raises(ProviderUnavailableError):
+    # Short series with null hours: unpublished archive data, so retryable.
+    with pytest.raises(ProviderUnavailableError) as raised:
         await open_meteo(httpx.MockTransport(handler)).fetch_cell_temperatures(REQUEST)
+    assert raised.value.retryable is True
 
 
 def hybrid(handler: httpx.MockTransport) -> HybridWeatherProvider:
@@ -274,8 +276,9 @@ async def test_open_meteo_partial_or_wrong_unit_series_is_rejected() -> None:
     def partial_handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json=partial)
 
-    with pytest.raises(ProviderUnavailableError):
+    with pytest.raises(ProviderUnavailableError) as partial_raised:
         await open_meteo(httpx.MockTransport(partial_handler)).fetch_cell_temperatures(REQUEST)
+    assert partial_raised.value.retryable is True
 
     fahrenheit = archive_payload([86.0])
     fahrenheit["hourly_units"] = {"temperature_2m": "\u00b0F"}
@@ -283,8 +286,10 @@ async def test_open_meteo_partial_or_wrong_unit_series_is_rejected() -> None:
     def fahrenheit_handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json=fahrenheit)
 
-    with pytest.raises(ProviderUnavailableError):
+    with pytest.raises(ProviderUnavailableError) as fahrenheit_raised:
         await open_meteo(httpx.MockTransport(fahrenheit_handler)).fetch_cell_temperatures(REQUEST)
+    # A wrong unit is malformed data, not publication lag: terminal.
+    assert fahrenheit_raised.value.retryable is False
 
 
 def test_factory_selects_configured_provider_and_wires_limits() -> None:
@@ -308,3 +313,103 @@ def test_factory_selects_configured_provider_and_wires_limits() -> None:
         )
         provider = build_weather_provider(settings)
         assert isinstance(provider, provider_type)
+
+
+class FakeBaselineCache:
+    def __init__(self) -> None:
+        self.entries: dict[str, object] = {}
+        self.gets = 0
+        self.sets = 0
+
+    async def get(self, key: str, expected_observation_count: int) -> object:
+        self.gets += 1
+        return self.entries.get(key)
+
+    async def set(self, key: str, summary: object, retrieved_at: object) -> None:
+        self.sets += 1
+        self.entries[key] = (summary, retrieved_at)
+
+
+async def test_open_meteo_baseline_is_cached_and_provenance_records_hit() -> None:
+    from app.integrations.weather.cache import baseline_cache_key
+
+    calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return httpx.Response(200, json=archive_payload([28.0, 30.0, 32.0]))
+
+    cache = FakeBaselineCache()
+    now = [FIXED_NOW]
+    provider = OpenMeteoProvider(
+        base_url="https://archive-api.open-meteo.com",
+        timeout_seconds=5,
+        max_retries=0,
+        transport=httpx.MockTransport(handler),
+        clock=lambda: now[0],
+        cache=cache,  # type: ignore[arg-type]
+    )
+    first = await provider.fetch_cell_temperatures(REQUEST)
+    now[0] = FIXED_NOW + timedelta(days=2)
+    second = await provider.fetch_cell_temperatures(REQUEST)
+    assert calls == 1
+    assert cache.sets == 1
+    assert first[0].provenance.cache_hit is False
+    assert second[0].provenance.cache_hit is True
+    assert second[0].summary == first[0].summary
+    # Provenance on a hit records the original fetch, not the cache read.
+    assert first[0].provenance.retrieved_at == FIXED_NOW
+    assert second[0].provenance.retrieved_at == FIXED_NOW
+    assert first[0].provenance.source_resolution_meters == 25_000
+    key = baseline_cache_key(
+        "era5",
+        6.4525,
+        3.3925,
+        REQUEST.start_date,
+        REQUEST.end_date,
+        base_url="https://archive-api.open-meteo.com",
+    )
+    assert key in cache.entries
+    assert key.startswith("heatscope:v1:weather:era5:")
+
+
+def test_baseline_cache_key_rounds_centroid() -> None:
+    from app.integrations.weather.cache import baseline_cache_key
+
+    start, end = date(2026, 12, 1), date(2026, 12, 7)
+    assert baseline_cache_key("era5", 6.45251, 3.39251, start, end) == baseline_cache_key(
+        "era5", 6.45254, 3.39254, start, end
+    )
+    assert baseline_cache_key("era5", 6.4525, 3.3925, start, end) != baseline_cache_key(
+        "era5", 6.4625, 3.3925, start, end
+    )
+
+
+async def test_open_meteo_incomplete_data_is_retryable() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=archive_payload([30.0], days=1))
+
+    with pytest.raises(ProviderUnavailableError) as raised:
+        await open_meteo(httpx.MockTransport(handler)).fetch_cell_temperatures(REQUEST)
+    assert raised.value.retryable is True
+
+
+async def test_open_meteo_implausible_data_is_not_retryable() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=archive_payload([200.0]))
+
+    with pytest.raises(ProviderUnavailableError) as raised:
+        await open_meteo(httpx.MockTransport(handler)).fetch_cell_temperatures(REQUEST)
+    assert raised.value.retryable is False
+
+
+async def test_open_meteo_transient_failure_is_retryable() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(503, json={"reason": "down"})
+
+    with pytest.raises(ProviderUnavailableError) as raised:
+        await open_meteo(httpx.MockTransport(handler), max_retries=0).fetch_cell_temperatures(
+            REQUEST
+        )
+    assert raised.value.retryable is True

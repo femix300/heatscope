@@ -145,3 +145,32 @@ def test_grid_rejects_continent_wide_strip() -> None:
     ).polygon
     with pytest.raises(LimitExceededError):
         generate_grid(strip, 1000)
+
+
+def test_grid_drops_diagonal_sliver_cells() -> None:
+    # A hair-thin triangular spike east of the square: its clipped pieces
+    # are each under 1 m2, so they must not become cells of their own.
+    spiked = validate_polygon(
+        {
+            "type": "Polygon",
+            "coordinates": [
+                [
+                    [3.385, 6.445],
+                    [3.395, 6.445],
+                    [3.395, 6.45],
+                    [3.400, 6.450000005],
+                    [3.395, 6.45000001],
+                    [3.395, 6.455],
+                    [3.385, 6.455],
+                    [3.385, 6.445],
+                ]
+            ],
+        },
+        max_vertices=1000,
+        max_area_km2=2500,
+    ).polygon
+    cells = generate_grid(spiked, 500)
+    assert len(cells) == len(generate_grid(lagos_polygon(), 500))
+    for cell in cells:
+        assert cell.area_km2 >= 0.000001
+        assert cell.center_longitude <= 3.395

@@ -9,6 +9,9 @@ from app.core.errors import InvalidDateRangeError, LimitExceededError, Validatio
 
 Clock = Callable[[], datetime]
 
+# ERA5 begins in 1940; earlier ranges can never return data, in any mode.
+EARLIEST_START_DATE = date(1940, 1, 1)
+
 
 def utc_now() -> datetime:
     return datetime.now(UTC)
@@ -69,6 +72,7 @@ class Provenance:
     synthetic_seed: int | None = None
     synthetic_version: int | None = None
     attribution: str | None = None
+    cache_hit: bool = False
 
 
 @dataclass(frozen=True)
@@ -101,6 +105,10 @@ def validate_request(
             raise ValidationAppError("Cell coordinates must be within longitude/latitude range.")
         if not math.isfinite(cell.longitude) or not math.isfinite(cell.latitude):
             raise ValidationAppError("Cell coordinates must be finite.")
+    if request.start_date < EARLIEST_START_DATE:
+        raise InvalidDateRangeError(
+            f"Start date must not be before {EARLIEST_START_DATE.isoformat()}."
+        )
     if request.end_date < request.start_date:
         raise InvalidDateRangeError("End date must not be before start date.")
     # Historical data cannot exist for future dates; reject as a validation

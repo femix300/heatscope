@@ -86,5 +86,5 @@ asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 
 [[tool.mypy.overrides]]
-module = ["celery"]
+module = ["celery", "celery.*"]
 ignore_missing_imports = true

@@ -9,6 +9,11 @@ from shapely.ops import orient
 
 from app.core.errors import InvalidGeometryError, LimitExceededError
 
+# Clipped fragments below this area are slivers from an edge grazing a cell
+# corner: they carry a weather sample and a band for effectively no ground,
+# and their area would round to 0.000000 km2 at 6 decimal places.
+MIN_CELL_AREA_M2 = 1.0
+
 
 @dataclass(frozen=True)
 class GridCell:
@@ -65,44 +70,14 @@ def generate_grid(
     """Square cells in the local UTM CRS, clipped to the polygon, WGS84 out.
 
     Metres do not exist in degrees, so generation happens projected; only
-    the returned GeoJSON and centres are longitude/latitude.
+    the returned GeoJSON and centres are longitude/latitude. Clipped cells
+    under MIN_CELL_AREA_M2 (1 m2) are dropped as slivers.
     """
-    if isinstance(resolution_meters, bool) or not isinstance(resolution_meters, int):
-        raise LimitExceededError("Resolution must be a whole number of metres.")
-    if not min_resolution_meters <= resolution_meters <= max_resolution_meters:
-        raise LimitExceededError(
-            f"Resolution {resolution_meters} m is outside the supported "
-            f"{min_resolution_meters}-{max_resolution_meters} m range."
-        )
-    if polygon.is_empty or not polygon.is_valid:
-        raise InvalidGeometryError("Polygon must be valid and non-empty to grid.")
-
-    centroid = polygon.centroid
-    epsg = utm_epsg_for(centroid.x, centroid.y)
-    to_projected = Transformer.from_crs("EPSG:4326", f"EPSG:{epsg}", always_xy=True)
+    projected, epsg = _project(polygon)
     to_wgs84 = Transformer.from_crs(f"EPSG:{epsg}", "EPSG:4326", always_xy=True)
-    projected = _transform(polygon, to_projected)
-    if not isinstance(projected, Polygon) or projected.is_empty:
-        raise InvalidGeometryError("Polygon could not be projected for grid generation.")
-
-    min_x, min_y, max_x, max_y = projected.bounds
-    # Area alone permits a continent-wide strip where UTM distortion makes
-    # cells far from the central meridian nothing like the stated size.
-    if max_x - min_x > 100_000 or max_y - min_y > 100_000:
-        raise LimitExceededError("Polygon extent exceeds 100 km; split it into smaller areas.")
-    # Align to resolution multiples so the same polygon grids identically
-    # regardless of floating-point noise in the projection.
-    start_x = math.floor(min_x / resolution_meters) * resolution_meters
-    start_y = math.floor(min_y / resolution_meters) * resolution_meters
-    columns = math.ceil((max_x - start_x) / resolution_meters)
-    rows = math.ceil((max_y - start_y) / resolution_meters)
-    # Enforce the cap on the bounding grid before generating anything; the
-    # clipped count can only be lower.
-    if rows * columns > max_cells:
-        raise LimitExceededError(
-            f"Grid would need up to {rows * columns} cells at "
-            f"{resolution_meters} m; the limit is {max_cells}."
-        )
+    start_x, start_y, rows, columns = _bounding_grid(
+        projected, resolution_meters, min_resolution_meters, max_resolution_meters, max_cells
+    )
 
     cells: list[GridCell] = []
     for row in range(rows):
@@ -116,7 +91,7 @@ def generate_grid(
                 cell_min_y + resolution_meters,
             )
             clipped = square.intersection(projected)
-            if clipped.is_empty or clipped.area <= 0:
+            if clipped.is_empty or clipped.area < MIN_CELL_AREA_M2:
                 continue
             if clipped.geom_type not in {"Polygon", "MultiPolygon"}:
                 continue
@@ -145,3 +120,71 @@ def generate_grid(
     if not cells:
         raise InvalidGeometryError("Polygon produced no grid cells.")
     return tuple(cells)
+
+
+def _project(polygon: Polygon) -> tuple[Polygon, int]:
+    if polygon.is_empty or not polygon.is_valid:
+        raise InvalidGeometryError("Polygon must be valid and non-empty to grid.")
+    centroid = polygon.centroid
+    epsg = utm_epsg_for(centroid.x, centroid.y)
+    to_projected = Transformer.from_crs("EPSG:4326", f"EPSG:{epsg}", always_xy=True)
+    projected = _transform(polygon, to_projected)
+    if not isinstance(projected, Polygon) or projected.is_empty:
+        raise InvalidGeometryError("Polygon could not be projected for grid generation.")
+    return projected, epsg
+
+
+def _bounding_grid(
+    projected: Polygon,
+    resolution_meters: int,
+    min_resolution_meters: int,
+    max_resolution_meters: int,
+    max_cells: int,
+) -> tuple[int, int, int, int]:
+    if isinstance(resolution_meters, bool) or not isinstance(resolution_meters, int):
+        raise LimitExceededError("Resolution must be a whole number of metres.")
+    if not min_resolution_meters <= resolution_meters <= max_resolution_meters:
+        raise LimitExceededError(
+            f"Resolution {resolution_meters} m is outside the supported "
+            f"{min_resolution_meters}-{max_resolution_meters} m range."
+        )
+    min_x, min_y, max_x, max_y = projected.bounds
+    # Area alone permits a continent-wide strip where UTM distortion makes
+    # cells far from the central meridian nothing like the stated size.
+    if max_x - min_x > 100_000 or max_y - min_y > 100_000:
+        raise LimitExceededError("Polygon extent exceeds 100 km; split it into smaller areas.")
+    # Align to resolution multiples so the same polygon grids identically
+    # regardless of floating-point noise in the projection.
+    start_x = math.floor(min_x / resolution_meters) * resolution_meters
+    start_y = math.floor(min_y / resolution_meters) * resolution_meters
+    columns = math.ceil((max_x - start_x) / resolution_meters)
+    rows = math.ceil((max_y - start_y) / resolution_meters)
+    # Enforce the cap on the bounding grid before generating anything; the
+    # clipped count can only be lower.
+    if rows * columns > max_cells:
+        raise LimitExceededError(
+            f"Grid would need up to {rows * columns} cells at "
+            f"{resolution_meters} m; the limit is {max_cells}."
+        )
+    return start_x, start_y, rows, columns
+
+
+def estimate_grid_cells(
+    polygon: Polygon,
+    resolution_meters: int,
+    *,
+    min_resolution_meters: int = 100,
+    max_resolution_meters: int = 1000,
+    max_cells: int = 10_000,
+) -> int:
+    """Bounding-grid cell count without generating cells.
+
+    Submission runs this so an oversized analysis is rejected at the API
+    instead of after grid generation in the worker. The clipped count can
+    only be lower, so the estimate never understates the work.
+    """
+    projected, _epsg = _project(polygon)
+    _start_x, _start_y, rows, columns = _bounding_grid(
+        projected, resolution_meters, min_resolution_meters, max_resolution_meters, max_cells
+    )
+    return rows * columns

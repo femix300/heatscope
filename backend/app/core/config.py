@@ -147,6 +147,7 @@ class Settings(BaseSettings):
     analysis_min_resolution_meters: int = Field(default=100, ge=100, le=1000)
     analysis_max_resolution_meters: int = Field(default=1000, ge=100, le=1000)
     analysis_max_grid_cells: int = Field(default=10000, ge=1, le=10000)
+    analysis_max_concurrent_per_user: int = Field(default=3, ge=1, le=10)
     heat_threshold_moderate_c: float = Field(default=30.0, ge=-50, le=70, allow_inf_nan=False)
     heat_threshold_high_c: float = Field(default=33.0, ge=-50, le=70, allow_inf_nan=False)
     heat_threshold_very_high_c: float = Field(default=36.0, ge=-50, le=70, allow_inf_nan=False)
@@ -155,6 +156,13 @@ class Settings(BaseSettings):
     open_meteo_base_url: str = "https://archive-api.open-meteo.com"
     open_meteo_timeout_seconds: int = Field(default=30, ge=1, le=60)
     open_meteo_max_retries: int = Field(default=3, ge=0, le=5)
+    # Verified live 2026-12-28: ERA5 was complete through six days before
+    # that date, so a real/hybrid end date inside the lag is rejected at
+    # submission instead of failing in the worker as incomplete data.
+    open_meteo_archive_lag_days: int = Field(default=6, ge=0, le=30)
+    # Historical archive data is immutable once published; 90 days is a
+    # storage bound, not a freshness requirement.
+    weather_cache_ttl_seconds: int = Field(default=7_776_000, ge=60, le=31_536_000)
     synthetic_data_seed: int = 42
     synthetic_data_version: int = Field(default=1, ge=1)
 
@@ -252,6 +260,24 @@ class Settings(BaseSettings):
             raise ValueError("COOKIE_SAMESITE=none requires COOKIE_SECURE=true")
         if self.celery_task_soft_time_limit_seconds >= self.celery_task_time_limit_seconds:
             raise ValueError("CELERY_TASK_SOFT_TIME_LIMIT_SECONDS must be below the hard limit")
+        # The soft limit must leave room for a worst-case provider fetch
+        # (every attempt timing out, plus the provider's retry backoff)
+        # and for gridding/persisting either side of it; otherwise healthy
+        # analyses are killed mid-fetch by configuration, not by failure.
+        provider_backoff_seconds = sum(
+            min(0.5 * 2**attempt, 8.0) for attempt in range(self.open_meteo_max_retries)
+        )
+        worst_case_fetch_seconds = (
+            self.open_meteo_max_retries + 1
+        ) * self.open_meteo_timeout_seconds + provider_backoff_seconds
+        if self.celery_task_soft_time_limit_seconds <= worst_case_fetch_seconds + 120:
+            raise ValueError(
+                "CELERY_TASK_SOFT_TIME_LIMIT_SECONDS must exceed the worst-case "
+                "provider fetch ((OPEN_METEO_MAX_RETRIES + 1) * "
+                "OPEN_METEO_TIMEOUT_SECONDS + backoff) by more than 120 seconds; "
+                f"worst-case fetch is {worst_case_fetch_seconds:g}s, so the soft "
+                f"limit must be above {worst_case_fetch_seconds + 120:g}s"
+            )
         if self.analysis_min_resolution_meters > self.analysis_max_resolution_meters:
             raise ValueError("analysis resolution range is inverted")
         if not (

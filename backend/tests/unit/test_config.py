@@ -213,3 +213,26 @@ def test_canonical_limits_cannot_be_loosened_by_config(
 ) -> None:
     with pytest.raises(ValidationError):
         make_settings(**overrides)
+
+
+def test_soft_time_limit_must_cover_worst_case_provider_fetch() -> None:
+    # Defaults: (3 + 1) * 30s + backoff + 120s margin fits under 540s.
+    make_settings()
+    with pytest.raises(ValidationError, match="SOFT_TIME_LIMIT"):
+        make_settings(celery_task_soft_time_limit_seconds=200)
+    with pytest.raises(ValidationError, match="SOFT_TIME_LIMIT"):
+        make_settings(
+            open_meteo_timeout_seconds=60,
+            open_meteo_max_retries=5,
+            celery_task_soft_time_limit_seconds=490,
+            celery_task_time_limit_seconds=900,
+        )
+
+
+def test_concurrent_analysis_limit_bounds() -> None:
+    assert make_settings().analysis_max_concurrent_per_user == 3
+    assert make_settings(analysis_max_concurrent_per_user=1).analysis_max_concurrent_per_user == 1
+    assert make_settings(analysis_max_concurrent_per_user=10).analysis_max_concurrent_per_user == 10
+    for value in (0, 11):
+        with pytest.raises(ValidationError):
+            make_settings(analysis_max_concurrent_per_user=value)

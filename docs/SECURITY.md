@@ -130,7 +130,7 @@ review failure.
 | Resource | Owner can | Other user | Admin |
 | --- | --- | --- | --- |
 | Areas | Create, read, update, delete own | 404 | Read for support, no silent edits |
-| Analyses | Create, read, retry, delete own | 404 | Read for support |
+| Analyses | Create, read own (no retry or delete endpoint) | 404 | Read for support |
 | Monitoring rules | Create, read, update, delete own | 404 | Read for support |
 | Alerts | Read own, mark read | 404 | Read for support |
 | API keys | Create, list, revoke own | 404 | Revoke if abused, audit-logged |
@@ -141,8 +141,12 @@ admins currently get no read access to other users' resources through the API.
 It lands with the first admin endpoint, audit-logged as the matrix states.
 
 Child creation checks the parent: a monitoring rule can only reference an area the
-caller owns, an analysis only the caller's area. Background workers re-check
-ownership from stored IDs rather than trusting task payloads.
+caller owns, an analysis only the caller's area. Background workers load the
+analysis by ID from the stored row (the one non-owner-scoped read, since a task
+payload carries only the analysis ID and no user identity) and take the owner
+and area from that row, never from the payload. Deleting an area cascades to
+its analyses and their cells, erasing them; there is no analysis delete
+endpoint of its own.
 
 ## API keys
 
@@ -176,7 +180,7 @@ field-level details, never a 500 and never silent truncation.
 | Page size | Default 20, maximum 100 | Bounds list response cost |
 | String fields (names) | 120 characters | Names are labels, not documents |
 | Monitoring threshold | -20 to 60 degrees Celsius | Physically plausible range |
-| Concurrent running analyses per user | 3 | Protects the worker from one account |
+| Concurrent queued or running analyses per user | 3 (`ANALYSIS_MAX_CONCURRENT_PER_USER`, 1 to 10) | Protects the worker from one account; enforced at submission under a per-owner advisory lock, returning 409 `LIMIT_EXCEEDED` |
 | File upload (exports) | Dedicated endpoint, size and type limits | Uploads never use the JSON path |
 
 Additional input rules:
@@ -212,7 +216,7 @@ for authenticated traffic, returning 429 with the standard error envelope and a
 | Login | 5 attempts per 15 minutes per account, 10 per minute per IP |
 | Register | 10 per hour per IP |
 | Refresh | 30 per hour per presented refresh token |
-| Analysis submission | 20 per hour per user (deferred: no analysis endpoint yet) |
+| Analysis submission | 20 per hour per user, on top of the general bucket |
 | General authenticated API | 300 requests per minute per user |
 | API key traffic | 120 requests per minute per key (deferred: no API keys yet) |
 | Unauthenticated API | 60 requests per minute per IP |
@@ -393,5 +397,6 @@ Also deferred, from the Phase 2 audit: admin read access (see the ownership
 matrix), a per-user saved-area quota, refresh-session cleanup and per-user
 session caps, sliding-window rate limiting (fixed windows allow a boundary
 burst), security/CORS/request-id headers on unhandled-exception 500
-responses, and the analysis-submission and API-key rate-limit buckets, which
-wait for those endpoints to exist.
+responses, and the API-key rate-limit bucket, which waits for API keys to
+exist. The analysis-submission bucket and the per-user concurrent analysis
+quota are enforced.

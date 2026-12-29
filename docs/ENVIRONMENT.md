@@ -99,7 +99,7 @@ variable. If a setting appears to need a PostGIS toggle, the design is wrong.
 | `CELERY_BROKER_URL` | Default: value of `REDIS_URL` | `redis://localhost:6379/0` | Override only if broker and cache are split. |
 | `CELERY_RESULT_BACKEND` | Default: value of `REDIS_URL` | `redis://localhost:6379/1` | Task results are operational data, never the record of truth. |
 | `CELERY_TASK_TIME_LIMIT_SECONDS` | Default `600` | `600` | Hard limit. A task hitting it is a bug or an oversized input, not a reason to raise the limit silently. |
-| `CELERY_TASK_SOFT_TIME_LIMIT_SECONDS` | Default `540` | `540` | Soft limit must be lower than the hard limit; validated. |
+| `CELERY_TASK_SOFT_TIME_LIMIT_SECONDS` | Default `540` | `540` | Soft limit must be lower than the hard limit and must exceed the worst-case provider fetch ((`OPEN_METEO_MAX_RETRIES` + 1) x `OPEN_METEO_TIMEOUT_SECONDS` plus retry backoff) by more than 120 seconds; both validated at startup. |
 | `CELERY_WORKER_CONCURRENCY` | Default `2` | `2` | Geospatial work is CPU-bound; more processes than cores does not help. |
 | `ANALYSIS_MAX_RETRIES` | Default `3` | `3` | Bounded retries with backoff for transient provider failures only. |
 | `MONITORING_EVALUATION_INTERVAL_MINUTES` | Default `60` | `60` | Celery Beat schedule for monitoring rules. |
@@ -139,7 +139,7 @@ variable. If a setting appears to need a PostGIS toggle, the design is wrong.
 | `RATE_LIMIT_LOGIN_ACCOUNT_PER_15_MINUTES` | Default `5` | `5` | Login attempts per account, keyed by hashed normalised email. The credential-stuffing control. |
 | `RATE_LIMIT_REGISTER_PER_HOUR` | Default `10` | `10` | Registrations per IP, in a bucket separate from login. |
 | `RATE_LIMIT_REFRESH_PER_HOUR` | Default `30` | `30` | Refresh attempts per presented refresh token (hashed). |
-| `RATE_LIMIT_ANALYSIS_SUBMIT_PER_HOUR` | Default `20` | `20` | Analysis submission is the expensive operation; limit it separately. Not enforced until the analysis endpoint exists. |
+| `RATE_LIMIT_ANALYSIS_SUBMIT_PER_HOUR` | Default `20` | `20` | Analysis submission is the expensive operation; enforced per user on `POST /api/v1/analyses` on top of the general bucket. |
 | `RATE_LIMIT_REDIS_TIMEOUT_SECONDS` | Default `1` | `1` | Redis connect and read timeout for the limiter. On timeout or connection failure, limiting falls back to an in-process window per worker. |
 
 ### Analysis and geospatial limits
@@ -156,6 +156,7 @@ decision with a reason in the PR.
 | `ANALYSIS_MIN_RESOLUTION_METERS` | Default `100` | `100` | Synthetic grid spacing floor. Finer grids explode cell counts. Config can tighten canonical limits, never loosen them. |
 | `ANALYSIS_MAX_RESOLUTION_METERS` | Default `1000` | `1000` | Synthetic grid spacing ceiling. |
 | `ANALYSIS_MAX_GRID_CELLS` | Default `10000` | `10000` | Hard cap computed before processing starts. |
+| `ANALYSIS_MAX_CONCURRENT_PER_USER` | Default `3`, 1 to 10 | `3` | Analyses queued or running per user at once; submissions beyond it return 409 `LIMIT_EXCEEDED`. Idempotent replays are exempt. |
 | `HEAT_THRESHOLD_MODERATE_C` | Default `30` | `30` | Classification bands: low below moderate, then high, then very high. |
 | `HEAT_THRESHOLD_HIGH_C` | Default `33` | `33` | Must be greater than the moderate threshold; validated. |
 | `HEAT_THRESHOLD_VERY_HIGH_C` | Default `36` | `36` | Must be greater than the high threshold; validated. |
@@ -164,10 +165,12 @@ decision with a reason in the PR.
 
 | Variable | Required / default | Example placeholder | Notes |
 | --- | --- | --- | --- |
-| `WEATHER_PROVIDER` | Default `hybrid` | `hybrid` | One of `open_meteo`, `synthetic`, `hybrid`. Synthetic-only exists for tests and offline development. |
+| `WEATHER_PROVIDER` | Default `hybrid` | `hybrid` | One of `open_meteo`, `synthetic`, `hybrid`. This is only the default for submissions that omit `dataMode`: a synthetic default does not block an explicit `real` or `hybrid` submission, and each analysis records the mode it was submitted with. |
 | `OPEN_METEO_BASE_URL` | Default `https://archive-api.open-meteo.com` | `https://archive-api.open-meteo.com` | Historical weather API. No API key required for the free non-commercial tier; attribution is recorded in provenance. |
 | `OPEN_METEO_TIMEOUT_SECONDS` | Default `30` | `30` | Per-attempt timeout, capped at 60. Worst case is timeout x (retries + 1) plus backoff, inside the Celery soft limit. |
 | `OPEN_METEO_MAX_RETRIES` | Default `3` | `3` | Transient failures only, exponential backoff, capped at 5. |
+| `OPEN_METEO_ARCHIVE_LAG_DAYS` | Default `6` | `6` | ERA5 lag verified live 2026-12-28: the archive was complete through 2026-12-22, six days earlier, with later days returning nulls. Real/hybrid submissions with an end date inside the lag are rejected at submission naming the latest available date. |
+| `WEATHER_CACHE_TTL_SECONDS` | Default `7776000` (90 days) | `7776000` | Redis cache-aside TTL for the Open-Meteo baseline series summary only, keyed by model, provider base URL hash, rounded centroid, and date range. Historical data is immutable once published. Synthetic offsets are never cached. Cache hits and the original retrieval time are recorded in provenance. |
 | `SYNTHETIC_DATA_SEED` | Default `42` | `42` | Deterministic synthetic variation. Recorded in analysis provenance with the synthetic version. |
 | `SYNTHETIC_DATA_VERSION` | Default `1` | `1` | Bump when the synthetic generation method changes, so old and new results are distinguishable. |
 
