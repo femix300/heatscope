@@ -15,14 +15,17 @@ providers with per-cell provenance, grid generation in a projected CRS, and heat
 classification. Async temperature analyses are implemented: submit an area and
 date range, a Celery worker runs grid generation, the weather provider, and
 classification, and results return statistics, provenance, and a GeoJSON
-heatmap. Monitoring lands in a later phase. The Angular frontend arrives in
-Phase 5.
+heatmap, and analysis history is listable with status and area filters. The
+Angular dashboard is implemented: authentication with refresh-cookie session
+restore, Leaflet area drawing, analysis submission with idempotency keys,
+status polling, and results with a GeoJSON heatmap, charts, statistics, and
+provenance. Monitoring lands in a later phase.
 
 ## Stack
 
 - Backend: Python 3.12, FastAPI, Pydantic, SQLAlchemy (async), Alembic, Celery, Redis
 - Database: PostgreSQL 16 with PostGIS
-- Frontend (Phase 5): Angular, TypeScript, Leaflet
+- Frontend: Angular, TypeScript, Leaflet, ECharts
 - Data: Open-Meteo historical weather data, plus a deterministic synthetic layer for
   fine-grained spatial variation. Synthetic values are labelled synthetic in API
   responses, the UI, and reports. They are not measurements.
@@ -30,19 +33,21 @@ Phase 5.
 
 ## Local setup
 
-Prerequisites: Docker with Compose, Python 3.12, and
-[uv](https://docs.astral.sh/uv/getting-started/installation/).
+Prerequisites: Docker with Compose. For host-side development also Python 3.12
+with [uv](https://docs.astral.sh/uv/getting-started/installation/) and the Node
+version in `.nvmrc`.
 
 ```bash
 cp .env.example .env
 docker compose up -d db redis
 docker compose run --rm api alembic upgrade head
-docker compose up api worker beat
+docker compose up api worker beat frontend
 ```
 
-The API then answers at `http://localhost:8000/healthz` and
-`http://localhost:8000/readyz`. The `.env.example` defaults use the Compose service
-hostnames (`db`, `redis`). Generate a real `JWT_SECRET_KEY` for anything beyond
+Open the dashboard at `http://localhost:4200`. The API answers at
+`http://localhost:8000/healthz` and `http://localhost:8000/readyz`; the browser
+calls it at `http://localhost:8000/api/v1`, so keep that port published. The
+`.env.example` defaults use the Compose service hostnames (`db`, `redis`). Generate a real `JWT_SECRET_KEY` for anything beyond
 throwaway local runs; see docs/ENVIRONMENT.md.
 
 To run the backend directly on the host instead, start only the infrastructure with
@@ -64,9 +69,20 @@ docker compose --profile test up -d db-test
 uv run pytest tests/integration
 uv run ruff check . && uv run ruff format --check .
 uv run mypy app tests
+
+cd ../frontend
+npm ci
+npm run lint && npm run format:check && npm run typecheck
+npm test
+npm run build
+npm run check:api
 ```
 
-Git hooks (formatting, lint, no-emoji, commit message format):
+The Playwright core journey runs against the full Compose stack; see
+[frontend/README.md](frontend/README.md).
+
+Git hooks (formatting, lint, no-emoji, commit message format). The frontend
+hooks call the binaries in `frontend/node_modules`, so run `npm ci` there first:
 
 ```bash
 cd backend && uv run pre-commit install --install-hooks

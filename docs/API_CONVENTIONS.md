@@ -563,10 +563,13 @@ in settings (default `heatscope_refresh`), so they document the cookie in
 their descriptions rather than declaring a static cookie scheme that could
 name the wrong cookie.
 
-The Angular client's API types are generated from this specification. Hand-written
-duplicates of envelope, error, or resource types in the frontend are a defect.
-Regenerating the client after an API change is part of the same PR when the
-dashboard consumes the change.
+The Angular client's API types are generated from this specification into
+`frontend/src/app/api/generated/` from the committed snapshot at
+`frontend/src/app/api/openapi.json`. Hand-written duplicates of envelope,
+error, or resource types in the frontend are a defect. Regenerating with
+`npm run generate:api` in `frontend/` after an API change is part of the same
+PR when the dashboard consumes the change; CI fails when the snapshot or the
+generated types are stale.
 
 ## API checklist for a PR
 

@@ -46,10 +46,12 @@ Integration tests (`backend/tests/integration/`):
 
 End-to-end tests (Playwright, `frontend/e2e/`):
 
-- The one core journey: register and log in, draw an area, submit a hybrid analysis,
-  observe queued to succeeded, view the heatmap and statistics, create a monitoring
-  rule, trigger it with controlled data, see the alert. No manual database edits at
-  any point; if the journey needs one, that is a product bug.
+- The one core journey: register and log in, draw an area, submit an analysis,
+  observe queued to succeeded, and view the heatmap, statistics, and provenance.
+  The journey submits a synthetic analysis so it is deterministic without the
+  archive provider, and asserts the synthetic labelling is visible. Creating a
+  monitoring rule and seeing its alert joins the journey in Phase 6. No manual
+  database edits at any point; if the journey needs one, that is a product bug.
 - Additional e2e tests only for flows that cannot be proven at lower layers, added
   deliberately and reviewed for runtime cost.
 
@@ -238,8 +240,8 @@ Providers and integrations:
 - API interaction in unit tests uses the generated client types with stubbed
   responses in the real envelope shape, including error envelopes.
 - The Playwright journey described above runs against the full Compose stack in CI
-  on a schedule or on demand if runtime requires it, and always before a release.
-  A broken journey blocks release.
+  weekly and on manual workflow dispatch, and always before a release. It does
+  not run on every pull request. A broken journey blocks release.
 
 ## Coverage expectations
 
@@ -297,12 +299,15 @@ cd backend && uv run pytest
 cd backend && uv run ruff check . && uv run ruff format --check . && uv run mypy app tests
 
 # Frontend unit tests, lint, typecheck, build
-cd frontend && npm test -- --watch=false
-cd frontend && npm run lint && npm run typecheck && npm run build
+cd frontend && npm test
+cd frontend && npm run lint && npm run format:check && npm run typecheck
+cd frontend && npm run build && npm run check:api
 
 # End-to-end journey (full stack)
-docker compose up -d
-cd frontend && npx playwright test
+docker compose up -d db redis
+docker compose run --rm api alembic upgrade head
+docker compose up -d api worker beat frontend
+cd frontend && npx playwright install chromium && npm run e2e
 ```
 
 ## CI mapping
@@ -314,8 +319,8 @@ GitHub Actions runs, on every PR and push to main:
    through Alembic migrations.
 3. Frontend unit tests, ESLint, Prettier check, strict typecheck, production build.
 4. Gitleaks secret scan, emoji and branch-name checks, Docker Compose build.
-5. Playwright journey on release branches and on a schedule; always before tagging
-   a release.
+5. Playwright journey weekly and on manual dispatch; always before tagging a
+   release.
 
 CI must be green before merge. Tests pass locally before pushing; discovering a
 failure first in CI means the local run was skipped, and that is called out in

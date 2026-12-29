@@ -11,7 +11,7 @@ Full docs live in `docs/`. This file is the enforceable summary. If this file an
 ## Stack
 
 FastAPI + Pydantic + SQLAlchemy 2.x + Alembic, PostgreSQL/PostGIS, Celery + Redis,
-Angular (standalone, Signals, RxJS, Leaflet), Docker Compose, GitHub Actions.
+Angular (standalone, Signals, RxJS, Leaflet, ECharts), Docker Compose, GitHub Actions.
 Modular monolith + worker. No microservices, no Kubernetes.
 
 ## Non-negotiables

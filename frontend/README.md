@@ -1,0 +1,74 @@
+# HeatScope frontend
+
+Angular dashboard for HeatScope: authentication, study areas drawn on a
+Leaflet map, analysis submission and history, and results with a GeoJSON
+heatmap, ECharts summaries, statistics, and provenance. Synthetic and hybrid
+values are labelled wherever they appear.
+
+## Run with the full stack
+
+From the repository root:
+
+```bash
+cp .env.example .env
+docker compose up -d db redis
+docker compose run --rm api alembic upgrade head
+docker compose up api worker beat frontend
+```
+
+Open http://localhost:4200. The browser calls the API at
+http://localhost:8000/api/v1, so the API port must stay published on the host.
+
+## Run the frontend on the host
+
+Use the Node version in the repository `.nvmrc` and the npm version in
+`packageManager`:
+
+```bash
+npm ci
+npm start
+```
+
+The API, worker, database, and Redis still need to run, for example through
+Compose as above without the `frontend` service.
+
+## Generated API types
+
+`src/app/api/openapi.json` is the committed backend OpenAPI snapshot and
+`src/app/api/generated/` is generated from it with `@hey-api/openapi-ts`.
+Do not edit generated files by hand.
+
+```bash
+npm run generate:api
+npm run check:api
+```
+
+`generate:api` exports a fresh snapshot from the backend (it uses
+`backend/.venv` when present, otherwise `uv`) and regenerates the types.
+`check:api` regenerates into a temporary directory and fails when the
+committed types differ. CI also checks the snapshot against the backend.
+
+## Quality gates
+
+```bash
+npm run lint
+npm run format:check
+npm run typecheck
+npm test
+npm run build
+npm run check:api
+```
+
+## End-to-end journey
+
+With the full Compose stack running:
+
+```bash
+npx playwright install chromium
+npm run e2e
+```
+
+The journey registers, logs in, draws an area, submits a clearly labelled
+synthetic analysis, waits for it to succeed, and checks the heatmap,
+statistics, and provenance. CI runs it on a weekly schedule and on manual
+workflow dispatch, not on every pull request.

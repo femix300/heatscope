@@ -55,8 +55,6 @@ heatscope/
         users/
         areas/
         analyses/
-        monitoring/
-        alerts/
         api_keys/
       integrations/
         weather/
@@ -97,8 +95,6 @@ heatscope/
         dashboard/
         areas/
         analyses/
-        monitoring/
-        alerts/
       shared/                  components used by two or more features
       api/                     generated client types from the OpenAPI spec
     package.json
@@ -725,9 +721,13 @@ or deletes them.
   genuinely streams: HTTP, job status polling, map events. Polling stops on
   terminal job states and on component teardown; a leaked interval polling forever
   is a bug the tests should catch.
-- API access goes through typed services using the generated client types from the
-  OpenAPI spec. Components do not call `HttpClient` directly and do not construct
-  URLs by string concatenation outside the API layer.
+- API access goes through typed services in `core/` using the generated types in
+  `src/app/api/generated/`, generated from the committed OpenAPI snapshot at
+  `src/app/api/openapi.json` (`npm run generate:api` in `frontend/`; CI checks
+  both the snapshot against the backend and the types against the snapshot).
+  Components do not call `HttpClient` directly and do not construct URLs by
+  string concatenation outside the API layer. Monitoring and alerts feature
+  folders land with Phase 6; there are no placeholder routes for them.
 - The access token lives in memory only, never in localStorage or sessionStorage.
   The refresh token is an HttpOnly cookie the JavaScript cannot read. On page
   reload, the app calls the refresh endpoint to restore the session.

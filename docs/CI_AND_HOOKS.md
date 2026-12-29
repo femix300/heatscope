@@ -115,9 +115,9 @@ or confuse the checks list.
 ### Job: security
 
 1. gitleaks scan over the PR diff and, on pushes to main, the full history.
-2. Dependency audit for backend and frontend lockfiles, failing on known
-   high/critical vulnerabilities with available fixes. Accepted exceptions, if any,
-   are recorded with a reason and an expiry date in the repo, never silently
+2. Dependency audit for backend (`uv audit --frozen`) and frontend
+   (`npm audit --audit-level=high`) lockfiles. Accepted exceptions, if any, are
+   recorded with a reason and an expiry date in the repo, never silently
    suppressed in workflow YAML.
 
 ### Job: style
@@ -263,7 +263,6 @@ updated.
 | Prometheus `/metrics` endpoint and scrape config | First public deployment. |
 | Scheduled dependency CVE scan with managed ignore list | First public deployment, or the first accepted vulnerability that needs tracking, whichever comes first. |
 | Deployment workflow (build, publish, deploy, smoke test) | A deployment target is chosen and the demo goes public. |
-| Playwright e2e job in CI | The Angular dashboard reaches the vertical-slice journey (phase 5). Until then the journey is run manually and recorded in the PR test plan. |
 | Coverage reporting and thresholds | After the vertical slice, when there is enough code for coverage to mean something. Thresholds ratchet up, never down without a stated reason. |
 | Release automation (tags, changelog) | First deployed release, `v0.1.0`. |
 | CodeQL or equivalent static analysis | First public deployment, or when the repository becomes public, whichever comes first. |

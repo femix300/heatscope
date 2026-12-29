@@ -201,7 +201,11 @@ only when that provider is selected, and is treated as a secret under the rules 
 ### Frontend
 
 Frontend variables are build-time and public. They are documented here so there is
-one catalogue, and mirrored in the Angular environment files.
+one catalogue, and mirrored in the Angular environment files
+(`frontend/src/environments/environment.ts` for development builds and
+`environment.production.ts` for production builds, including the Compose
+frontend image). The static frontend does not read them at runtime: changing
+the API origin means editing the production environment file and rebuilding.
 
 | Variable | Required / default | Example placeholder | Notes |
 | --- | --- | --- | --- |

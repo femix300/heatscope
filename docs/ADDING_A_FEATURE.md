@@ -286,9 +286,10 @@ For a new provider or vendor service (weather data, email, storage):
 
 For the Angular side of a feature, after the API contract exists:
 
-1. Regenerate API client types from the backend OpenAPI spec. Never hand-write
-   envelope or DTO types; if the generated type is wrong, the backend schema is
-   wrong.
+1. Regenerate API types from the backend OpenAPI spec with
+   `npm run generate:api` in `frontend/` and commit the refreshed snapshot and
+   generated types. Never hand-write envelope or DTO types; if the generated
+   type is wrong, the backend schema is wrong.
 2. Create the feature folder mirroring the backend module:
    `frontend/src/app/features/monitoring/` with standalone components, a service for
    API calls and state, and routes declared in the feature routing file. Shared UI
