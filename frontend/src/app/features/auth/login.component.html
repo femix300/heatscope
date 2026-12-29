@@ -1,0 +1,70 @@
+<section class="auth-page">
+  <div class="auth-intro">
+    <a class="brand" routerLink="/login" aria-label="HeatScope">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span>HeatScope</span>
+    </a>
+    <h1>Urban heat, measured and modelled in the open.</h1>
+    <p>
+      Draw an area, run a temperature analysis, and see exactly which values came from archive data
+      and which were generated.
+    </p>
+    <ul>
+      <li>Real ERA5 archive baselines through Open-Meteo</li>
+      <li>Synthetic spatial variation always labelled</li>
+      <li>GeoJSON heatmaps with full provenance</li>
+    </ul>
+  </div>
+
+  <div class="card auth-card">
+    <h2>Log in</h2>
+    <p class="muted">Use the account you registered with HeatScope.</p>
+
+    @if (registered) {
+      <p class="alert alert-success" role="status">
+        Account created. Log in to continue; registration does not sign you in automatically.
+      </p>
+    }
+    @if (formError(); as message) {
+      <p class="alert alert-error" role="alert">{{ message }}</p>
+    }
+
+    <form [formGroup]="form" (ngSubmit)="submit()" novalidate>
+      <div class="field">
+        <label for="login-email">Email</label>
+        <input
+          id="login-email"
+          type="email"
+          autocomplete="email"
+          formControlName="email"
+          [attr.aria-invalid]="errorFor('email') ? 'true' : null"
+          [attr.aria-describedby]="errorFor('email') ? 'login-email-error' : null"
+        />
+        @if (errorFor('email'); as message) {
+          <span id="login-email-error" class="field-error">{{ message }}</span>
+        }
+      </div>
+
+      <div class="field">
+        <label for="login-password">Password</label>
+        <input
+          id="login-password"
+          type="password"
+          autocomplete="current-password"
+          formControlName="password"
+          [attr.aria-invalid]="errorFor('password') ? 'true' : null"
+          [attr.aria-describedby]="errorFor('password') ? 'login-password-error' : null"
+        />
+        @if (errorFor('password'); as message) {
+          <span id="login-password-error" class="field-error">{{ message }}</span>
+        }
+      </div>
+
+      <button type="submit" class="button auth-submit" [disabled]="submitting()">
+        {{ submitting() ? 'Logging in...' : 'Log in' }}
+      </button>
+    </form>
+
+    <p class="auth-switch">No account yet? <a routerLink="/register">Create one</a></p>
+  </div>
+</section>
