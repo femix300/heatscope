@@ -56,6 +56,8 @@ async def test_openapi_describes_envelope_errors_and_bearer(client: AsyncClient)
         "Envelope_AuthResponse_",
         "Envelope_AreaResponse_",
         "Envelope_list_AreaResponse__",
+        "Envelope_AnalysisResponse_",
+        "Envelope_list_AnalysisResponse__",
         "ErrorEnvelope",
         "ErrorBody",
         "PolygonGeometry",
@@ -97,6 +99,7 @@ async def test_openapi_describes_envelope_errors_and_bearer(client: AsyncClient)
         ("patch", "/api/v1/areas/{areaId}"),
         ("delete", "/api/v1/areas/{areaId}"),
         ("post", "/api/v1/analyses"),
+        ("get", "/api/v1/analyses"),
         ("get", "/api/v1/analyses/{analysisId}"),
         ("get", "/api/v1/analyses/{analysisId}/results"),
     ):
@@ -137,6 +140,29 @@ async def test_openapi_describes_envelope_errors_and_bearer(client: AsyncClient)
         "-name",
     ]
     assert parameters["page"]["schema"]["maximum"] == MAX_PAGE
+
+    analysis_parameters = {
+        parameter["name"]: parameter
+        for parameter in operations[("get", "/api/v1/analyses")]["parameters"]
+    }
+    assert analysis_parameters["sort"]["schema"]["enum"] == [
+        "createdAt",
+        "-createdAt",
+        "name",
+        "-name",
+        "status",
+        "-status",
+    ]
+    assert analysis_parameters["sort"]["schema"]["default"] == "-createdAt"
+    assert analysis_parameters["status"]["schema"]["anyOf"][0]["$ref"].endswith("/AnalysisStatus")
+    assert schemas["AnalysisStatus"]["enum"] == [
+        "queued",
+        "running",
+        "succeeded",
+        "failed",
+    ]
+    assert "areaId" in analysis_parameters
+    assert analysis_parameters["page"]["schema"]["maximum"] == MAX_PAGE
 
 
 async def test_snake_case_request_fields_are_rejected(client: AsyncClient) -> None:
@@ -439,5 +465,114 @@ async def test_results_carry_etag_and_honour_if_none_match(
             headers={"If-None-Match": '"someone-elses-etag"'},
         )
         assert stale.status_code == 200
+    finally:
+        app.dependency_overrides.clear()
+
+
+async def test_list_analyses_http_contract(app: FastAPI, client: AsyncClient) -> None:
+    from datetime import date
+
+    from app.modules.analyses.dependencies import get_analysis_service
+    from app.modules.analyses.models import AnalysisStatus
+    from app.modules.analyses.service import AnalysisResult
+
+    area_id = uuid.uuid4()
+    created_at = datetime(2026, 12, 28, 12, 0, tzinfo=UTC)
+    result = AnalysisResult(
+        id=uuid.uuid4(),
+        name="Ikeja heat check",
+        area_id=area_id,
+        status="succeeded",
+        stage="completed",
+        data_mode="synthetic",
+        start_date=date(2026, 11, 1),
+        end_date=date(2026, 11, 7),
+        resolution_meters=500,
+        retry_count=0,
+        error_code=None,
+        error_message=None,
+        created_at=created_at,
+        updated_at=created_at,
+        started_at=created_at,
+        completed_at=created_at,
+    )
+    calls: list[tuple[PaginationParams, str, AnalysisStatus | None, uuid.UUID | None]] = []
+
+    class StubService:
+        async def list_analyses(
+            self,
+            owner_id: uuid.UUID,
+            pagination: PaginationParams,
+            sort: str,
+            *,
+            status: AnalysisStatus | None = None,
+            area_id: uuid.UUID | None = None,
+        ) -> tuple[list[AnalysisResult], int]:
+            calls.append((pagination, sort, status, area_id))
+            if status is AnalysisStatus.RUNNING:
+                return [], 0
+            return [result], 1
+
+    class StubUser:
+        id = uuid.uuid4()
+
+    unauthenticated = await client.get("/api/v1/analyses")
+    assert unauthenticated.status_code == 401
+
+    app.dependency_overrides[get_analysis_service] = lambda: StubService()
+    app.dependency_overrides[get_current_user] = lambda: StubUser()
+    try:
+        listed = await client.get(
+            "/api/v1/analyses",
+            params={
+                "page": 2,
+                "limit": 5,
+                "sort": "-name",
+                "status": "succeeded",
+                "areaId": str(area_id),
+            },
+        )
+        assert listed.status_code == 200, listed.text
+        body = listed.json()
+        assert [item["id"] for item in body["data"]] == [str(result.id)]
+        assert body["data"][0]["dataMode"] == "synthetic"
+        assert body["meta"]["pagination"] == {
+            "page": 2,
+            "limit": 5,
+            "total": 1,
+            "totalPages": 1,
+        }
+        pagination, sort, status, filtered_area_id = calls[-1]
+        assert (pagination.page, pagination.limit) == (2, 5)
+        assert sort == "-name"
+        assert status is AnalysisStatus.SUCCEEDED
+        assert filtered_area_id == area_id
+
+        empty = await client.get("/api/v1/analyses", params={"status": "running"})
+        assert empty.status_code == 200, empty.text
+        assert empty.json()["data"] == []
+        assert empty.json()["meta"]["pagination"] == {
+            "page": 1,
+            "limit": 20,
+            "total": 0,
+            "totalPages": 0,
+        }
+        # Defaults reach the service unchanged.
+        pagination, sort, status, filtered_area_id = calls[-1]
+        assert (pagination.page, pagination.limit, sort) == (1, 20, "-createdAt")
+        assert filtered_area_id is None
+
+        invalid_params: list[tuple[dict[str, str | int], str]] = [
+            ({"page": 0}, "page"),
+            ({"limit": 101}, "limit"),
+            ({"sort": "dataMode"}, "sort"),
+            ({"status": "bogus"}, "status"),
+            ({"areaId": "not-a-uuid"}, "areaId"),
+        ]
+        for params, field in invalid_params:
+            response = await client.get("/api/v1/analyses", params=params)
+            assert response.status_code == 400, (params, response.text)
+            assert response.json()["error"]["code"] == "VALIDATION_ERROR"
+            assert field in _details(response), (params, _details(response))
     finally:
         app.dependency_overrides.clear()

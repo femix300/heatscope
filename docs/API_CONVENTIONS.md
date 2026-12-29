@@ -53,6 +53,7 @@ GET    /api/v1/areas/{areaId}
 PATCH  /api/v1/areas/{areaId}
 DELETE /api/v1/areas/{areaId}
 POST   /api/v1/analyses
+GET    /api/v1/analyses
 GET    /api/v1/analyses/{analysisId}
 GET    /api/v1/analyses/{analysisId}/results
 GET    /api/v1/monitoring-rules
@@ -312,6 +313,13 @@ Mapping rules:
   Filter values are validated like any other input; an invalid enum filter is a
   400. There is no generic query language, no `filter[field]=value` syntax, and no
   client-supplied SQL fragments in any form.
+- `GET /api/v1/analyses` is the caller's analysis history. Its sort whitelist is
+  `createdAt`, `-createdAt`, `name`, `-name`, `status`, and `-status` (default
+  `-createdAt`, ties break on `id` in the sort direction), and its filters are
+  `status` (one of `queued`, `running`, `succeeded`, `failed`) and `areaId`.
+  Ownership scopes the list before filters apply, so a filter matching nothing,
+  including another user's `areaId`, returns an empty 200 page rather than a
+  404 that would confirm the area exists.
 - Search, where an endpoint supports it, is a single `q` parameter matched against
   documented fields. It is not a substitute for structured filters.
 
@@ -402,7 +410,10 @@ configurable in settings:
 ## Async job contract
 
 - Submitting an analysis returns 202 and the job representation immediately. The
-  client polls `GET /api/v1/analyses/{analysisId}` for `status` and `stage`.
+  client polls `GET /api/v1/analyses/{analysisId}` for `status` and `stage`, and
+  lists past submissions through `GET /api/v1/analyses` (see pagination,
+  sorting, and filtering above for its sort whitelist and `status`/`areaId`
+  filters).
   Progress is a stage name (`queued`, `gridding`, `fetching`, `classifying`,
   `persisting`, `completed`, `failed`), not a percentage.
 - Status values: `queued`, `running`, `succeeded`, `failed`. Terminal states are

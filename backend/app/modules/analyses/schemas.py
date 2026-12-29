@@ -9,6 +9,8 @@ from app.geospatial.classification import HeatBand
 from app.integrations.weather.provider import DataMode
 from app.modules.analyses.models import AnalysisStage, AnalysisStatus
 
+AnalysisSort = Literal["createdAt", "-createdAt", "name", "-name", "status", "-status"]
+
 _NAME_EXAMPLE = "Ikeja heat check, December 2026"
 
 
