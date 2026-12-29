@@ -17,6 +17,8 @@ htmlcov/
 node_modules/
 dist/
 .angular/
+playwright-report/
+test-results/
 
 # Editors and OS
 .vscode/

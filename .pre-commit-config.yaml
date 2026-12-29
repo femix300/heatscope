@@ -23,3 +23,17 @@ repos:
         entry: python3 tools/check_commit_message.py
         language: system
         stages: [commit-msg]
+      - id: prettier
+        name: prettier
+        entry: frontend/node_modules/.bin/prettier --write
+        language: system
+        types: [text]
+        files: ^frontend/.*\.(ts|html|css|json|mjs|js)$
+        exclude: ^frontend/(package-lock\.json|src/app/api/(generated/|openapi\.json))
+      - id: eslint
+        name: eslint
+        entry: frontend/node_modules/.bin/eslint --fix
+        language: system
+        types: [file]
+        files: ^frontend/.*\.(ts|html|mjs|js)$
+        exclude: ^frontend/src/app/api/generated/

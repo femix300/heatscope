@@ -5,6 +5,9 @@ on:
     branches: [main]
   push:
     branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: "0 6 * * 1"
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
@@ -75,9 +78,41 @@ jobs:
       - name: Integration tests
         working-directory: backend
         run: uv run pytest tests/integration
+      - name: OpenAPI snapshot matches the backend
+        working-directory: backend
+        run: uv run python ../tools/export_openapi.py --check ../frontend/src/app/api/openapi.json
 
-  # The frontend job lands with Phase 5 when frontend/ exists. Adding it now
-  # would mean a job that checks nothing.
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: ESLint
+        working-directory: frontend
+        run: npm run lint
+      - name: Prettier check
+        working-directory: frontend
+        run: npm run format:check
+      - name: Typecheck
+        working-directory: frontend
+        run: npm run typecheck
+      - name: Generated API types are fresh
+        working-directory: frontend
+        run: npm run check:api
+      - name: Unit tests
+        working-directory: frontend
+        run: npm test
+      - name: Production build
+        working-directory: frontend
+        run: npm run build
 
   style:
     runs-on: ubuntu-latest
@@ -124,6 +159,23 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.14.0"
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - name: Backend dependency audit
+        working-directory: backend
+        run: uv audit --frozen
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Frontend dependency audit
+        working-directory: frontend
+        run: npm audit --audit-level=high
+
   docker:
     runs-on: ubuntu-latest
     steps:
@@ -133,10 +185,10 @@ jobs:
       - name: Validate compose file
         run: docker compose config --quiet
       - name: Build backend image
-        run: docker compose build api
+        run: docker compose build api frontend
       - name: Smoke check the stack
         run: |
-          docker compose up -d db redis api
+          docker compose up -d db redis api frontend
           for attempt in $(seq 1 30); do
             if curl --fail --silent http://localhost:8000/healthz; then
               break
@@ -148,6 +200,63 @@ jobs:
             exit 1
           }
           curl --fail --silent http://localhost:8000/readyz
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://localhost:4200/; then
+              break
+            fi
+            sleep 2
+          done
+          curl --fail --silent http://localhost:4200/ || {
+            docker compose logs frontend
+            exit 1
+          }
+      - name: Tear down
+        if: always()
+        run: docker compose down --volumes
+
+  e2e:
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Prepare local environment file
+        run: cp .env.example .env
+      - name: Start the full stack
+        run: |
+          docker compose up -d db redis
+          docker compose run --rm api alembic upgrade head
+          docker compose up -d api worker beat frontend
+          for attempt in $(seq 1 45); do
+            if curl --fail --silent http://localhost:8000/readyz && curl --fail --silent http://localhost:4200/; then
+              break
+            fi
+            sleep 2
+          done
+          curl --fail --silent http://localhost:8000/readyz
+          curl --fail --silent http://localhost:4200/
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Install Playwright browser
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+      - name: Core journey
+        working-directory: frontend
+        run: npm run e2e
+      - name: Upload Playwright artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-artifacts
+          path: |
+            frontend/playwright-report
+            frontend/test-results
+          if-no-files-found: ignore
       - name: Tear down
         if: always()
         run: docker compose down --volumes
