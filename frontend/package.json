@@ -51,5 +51,10 @@
     "node": "24.22.1",
     "npm": "10.9.4"
   },
-  "type": "module"
+  "type": "module",
+  "overrides": {
+    "cross-spawn": "^7.1.2",
+    "js-yaml": "^4.3.3",
+    "semver": "^7.8.6"
+  }
 }
