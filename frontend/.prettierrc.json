@@ -1,0 +1,6 @@
+{
+  "overrides": [{ "files": "*.html", "options": { "parser": "angular" } }],
+  "printWidth": 100,
+  "singleQuote": true,
+  "trailingComma": "all"
+}
