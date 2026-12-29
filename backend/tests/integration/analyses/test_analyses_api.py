@@ -244,7 +244,7 @@ async def set_analysis_fields(
     *,
     name: str,
     status: str,
-    created_at: str,
+    created_at: datetime,
 ) -> None:
     stage = {"queued": "queued", "succeeded": "completed", "failed": "failed"}[status]
     # Succeeded rows must carry provenance and statistics; the check
@@ -318,7 +318,7 @@ async def test_analysis_list_filters_sorting_pagination_and_invalid_input(
     alpha_queued = await submit_analysis(api_client, headers, area_two["id"], "Alpha")
     # Terminal statuses free the concurrent quota for the fourth submission
     # and give the filters something to select.
-    tied_created_at = "2026-12-25T12:00:00Z"
+    tied_created_at = datetime(2026, 12, 25, 12, tzinfo=UTC)
     await set_analysis_fields(
         integration_settings,
         bravo,
@@ -346,7 +346,7 @@ async def test_analysis_list_filters_sorting_pagination_and_invalid_input(
         charlie,
         name="Charlie",
         status="succeeded",
-        created_at="2026-12-26T12:00:00Z",
+        created_at=datetime(2026, 12, 26, 12, tzinfo=UTC),
     )
 
     other_headers = await auth_headers(api_client, "other@example.com")
