@@ -140,11 +140,13 @@ their own tests, in the same spirit as the NACOS check scripts:
 1. Build backend and frontend images.
 2. `docker compose config` validates the compose file.
 3. Smoke check: start database and Redis, run Alembic migrations, start the API
-   and frontend, wait for `/readyz`, load the frontend index and its JavaScript
-   bundle, verify cache/security/CSP headers on both, verify the bundle contains
-   the configured API base URL, and make browser-origin CORS preflight and API
-   calls from `http://localhost:4200`. This proves the one-command local run in
-   the README actually works on a clean machine and catches migration, bundle,
+   and frontend, wait for `/readyz`, load the frontend index, its JavaScript
+   bundle, and its global stylesheet, verify cache/security/CSP headers on all
+   three, verify the bundle contains the configured API base URL, reject
+   critical-CSS inlining that would leave the global stylesheet on print media
+   under the CSP, and make browser-origin CORS preflight and API calls from
+   `http://localhost:4200`. This proves the one-command local run in the README
+   actually works on a clean machine and catches migration, bundle, stylesheet,
    CSP, and frontend/API wiring failures before the weekly e2e journey.
 
 ### PostGIS service container (integration tests)

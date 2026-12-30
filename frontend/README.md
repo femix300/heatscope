@@ -21,6 +21,9 @@ at http://localhost:8000/api/v1, so the API port must stay published on the host
 `FRONTEND_API_BASE_URL` and `FRONTEND_APP_ENV` are passed to the frontend image
 as build arguments. Changing them requires rebuilding the frontend image; the
 generated nginx CSP `connect-src` follows the API origin automatically.
+Critical CSS inlining is disabled in the production build because Angular's
+generated inline script would be blocked by the CSP `script-src 'self'`,
+leaving the global stylesheet on print media and the form controls unstyled.
 
 ## Run the frontend on the host
 

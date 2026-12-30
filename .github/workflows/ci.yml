@@ -225,6 +225,24 @@ jobs:
           printf '%s\n' "$bundle_headers" | grep -qi '^permissions-policy: camera=(), microphone=(), geolocation=()'
           printf '%s\n' "$bundle_headers" | grep -qi "connect-src 'self' http://localhost:8000"
           grep -q 'http://localhost:8000/api/v1' /tmp/heatscope-bundle.js
+          if grep -q 'data-beasties-media' /tmp/heatscope-index.html; then
+            echo 'Critical CSS inlining would leave the global stylesheet on print media under the CSP'
+            exit 1
+          fi
+          stylesheet_path="$(grep -oE 'href="[^"]+\.css"' /tmp/heatscope-index.html | head -1 | cut -d'"' -f2)"
+          test -n "$stylesheet_path"
+          case "$stylesheet_path" in
+            http://*|https://*) stylesheet_url="$stylesheet_path" ;;
+            /*) stylesheet_url="http://localhost:4200$stylesheet_path" ;;
+            *) stylesheet_url="http://localhost:4200/$stylesheet_path" ;;
+          esac
+          stylesheet_headers="$(curl --fail --silent --dump-header - --output /tmp/heatscope-styles.css "$stylesheet_url")"
+          test -s /tmp/heatscope-styles.css
+          printf '%s\n' "$stylesheet_headers" | grep -qi '^cache-control: public, immutable'
+          printf '%s\n' "$stylesheet_headers" | grep -qi '^permissions-policy: camera=(), microphone=(), geolocation=()'
+          printf '%s\n' "$stylesheet_headers" | grep -qi "connect-src 'self' http://localhost:8000"
+          grep -q '\.field' /tmp/heatscope-styles.css
+          grep -q '\.button' /tmp/heatscope-styles.css
           preflight_headers="$(curl --fail --silent --dump-header - --output /dev/null -X OPTIONS http://localhost:8000/api/v1/auth/refresh -H 'Origin: http://localhost:4200' -H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: authorization,content-type,x-request-id')"
           printf '%s\n' "$preflight_headers" | grep -qi '^access-control-allow-origin: http://localhost:4200'
           printf '%s\n' "$preflight_headers" | grep -qi '^access-control-allow-credentials: true'
