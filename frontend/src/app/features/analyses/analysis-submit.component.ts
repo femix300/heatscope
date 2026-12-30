@@ -58,7 +58,13 @@ interface DataModeOption {
             will be taken to its page to follow progress.
           </p>
         </div>
-        <a class="button button-secondary" routerLink="/analyses">All analyses</a>
+        @if (submitting()) {
+          <span class="button button-secondary disabled-link" aria-disabled="true"
+            >All analyses</span
+          >
+        } @else {
+          <a class="button button-secondary" routerLink="/analyses">All analyses</a>
+        }
       </header>
 
       @if (areasLoading()) {
@@ -123,7 +129,12 @@ interface DataModeOption {
               </span>
             }
             <span class="hint">
-              Need a different polygon? <a routerLink="/areas/new">Create a new area</a>.
+              Need a different polygon?
+              @if (submitting()) {
+                <span aria-disabled="true">Create a new area</span>
+              } @else {
+                <a routerLink="/areas/new">Create a new area</a>
+              }
             </span>
             @if (errorFor('areaId'); as message) {
               <span class="field-error" role="alert">{{ message }}</span>
@@ -208,7 +219,11 @@ interface DataModeOption {
             <button type="submit" class="button" [disabled]="submitting()">
               {{ submitting() ? 'Submitting…' : 'Submit analysis' }}
             </button>
-            <a class="button button-secondary" routerLink="/analyses">Cancel</a>
+            @if (submitting()) {
+              <span class="button button-secondary disabled-link" aria-disabled="true">Cancel</span>
+            } @else {
+              <a class="button button-secondary" routerLink="/analyses">Cancel</a>
+            }
           </div>
         </form>
       }
@@ -247,6 +262,10 @@ interface DataModeOption {
     .mode-explanation {
       display: block;
       margin-top: 0.15rem;
+    }
+    .disabled-link {
+      opacity: 0.55;
+      cursor: not-allowed;
     }
     .form-actions {
       display: flex;
@@ -297,6 +316,7 @@ export class AnalysisSubmitComponent implements OnInit {
   protected readonly areas = signal<AreaResponse[]>([]);
   protected readonly areasTotal = signal(0);
   protected readonly submitting = signal(false);
+  private submissionSucceeded = false;
   protected readonly formError = signal<string | null>(null);
 
   private readonly defaults = defaultDateRange();
@@ -325,6 +345,10 @@ export class AnalysisSubmitComponent implements OnInit {
     },
     { validators: [dateRangeValidator()] },
   );
+
+  canLeave(): boolean {
+    return !this.submitting() || this.submissionSucceeded;
+  }
 
   ngOnInit(): void {
     this.clearServerErrorOnEdit();
@@ -393,16 +417,25 @@ export class AnalysisSubmitComponent implements OnInit {
       resolutionMeters: value.resolutionMeters as number,
       dataMode: value.dataMode,
     };
+    this.submissionSucceeded = false;
     this.submitting.set(true);
+    // Lock the form and in-page navigation while the request is in flight:
+    // leaving now could still create the analysis while losing the
+    // idempotency key a retry would need to deduplicate it.
+    this.form.disable({ emitEvent: false });
     this.analysesApi
       .submit(payload, this.idempotency.keyFor(payload))
       .pipe(
-        finalize(() => this.submitting.set(false)),
+        finalize(() => {
+          this.submitting.set(false);
+          this.form.enable({ emitEvent: false });
+        }),
         takeUntilDestroyed(this.destroyRef),
       )
       .subscribe({
         next: (analysis) => {
-          this.idempotency.markSucceeded();
+          this.submissionSucceeded = true;
+          this.idempotency.markSucceeded(payload);
           void this.router.navigate(['/analyses', analysis.id]);
         },
         error: (error: unknown) => {

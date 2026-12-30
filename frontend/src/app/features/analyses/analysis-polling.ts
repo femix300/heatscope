@@ -1,13 +1,20 @@
-import { EMPTY, Observable, SchedulerLike, catchError, switchMap, takeWhile, timer } from 'rxjs';
+import { Observable, SchedulerLike, Subscription, timer } from 'rxjs';
 
 import type {
   AnalysisResponse,
   AnalysisStage,
   AnalysisStatus,
 } from '../../api/generated/types.gen';
+import { httpStatus } from '../../core/api-error';
 import { stageLabel } from '../../shared/format';
 
 export const POLL_INTERVAL_MS = 2000;
+export const POLL_MAX_BACKOFF_MS = 30_000;
+
+// Retrying these cannot succeed: the request itself is wrong, the session is
+// gone, or the analysis is not there. Anything else (network, 429, 5xx) is
+// treated as transient and retried with backoff.
+const PERMANENT_HTTP_STATUSES: ReadonlySet<number> = new Set([400, 401, 403, 404]);
 
 export function isTerminalStatus(status: AnalysisStatus): boolean {
   return status === 'succeeded' || status === 'failed';
@@ -15,41 +22,93 @@ export function isTerminalStatus(status: AnalysisStatus): boolean {
 
 export interface PollOptions {
   intervalMs?: number;
+  maxBackoffMs?: number;
   scheduler?: SchedulerLike;
   onPollError?: (error: unknown) => void;
 }
 
 /**
- * Emits the analysis immediately, then every interval until a terminal
- * status, which is emitted before completing. A failure before the first
- * successful load propagates so the page can show an error; a later failure
- * is reported through onPollError and polling continues, because one dropped
- * request does not mean the analysis itself failed. Unsubscribing stops all
- * further requests.
+ * Emits the analysis immediately, then polls until a terminal status, which
+ * is emitted before completing. The next poll is scheduled only after the
+ * previous response arrives, so a response slower than the interval still
+ * emits instead of being cancelled by the next tick.
+ *
+ * A failure before the first successful load propagates so the page can show
+ * an error, and so does a permanent failure (400/401/403/404) at any point,
+ * because retrying it can never succeed. A later transient failure is
+ * reported through onPollError and polling continues with bounded
+ * exponential backoff (interval, doubling, capped at maxBackoffMs); a
+ * success resets the backoff. Unsubscribing stops any in-flight request and
+ * any scheduled poll.
  */
 export function pollAnalysis(
   fetchAnalysis: () => Observable<AnalysisResponse>,
   options: PollOptions = {},
 ): Observable<AnalysisResponse> {
   const intervalMs = options.intervalMs ?? POLL_INTERVAL_MS;
-  let loadedOnce = false;
-  return timer(0, intervalMs, options.scheduler).pipe(
-    switchMap(() =>
-      fetchAnalysis().pipe(
-        catchError((error: unknown) => {
-          if (!loadedOnce) {
-            throw error;
+  const maxBackoffMs = Math.max(intervalMs, options.maxBackoffMs ?? POLL_MAX_BACKOFF_MS);
+  return new Observable<AnalysisResponse>((subscriber) => {
+    let loadedOnce = false;
+    let consecutiveFailures = 0;
+    let stopped = false;
+    let pending: Subscription | null = null;
+
+    const schedule = (delayMs: number): void => {
+      pending = timer(delayMs, options.scheduler).subscribe(() => attempt());
+    };
+
+    const attempt = (): void => {
+      if (stopped) {
+        return;
+      }
+      let emitted = false;
+      pending = fetchAnalysis().subscribe({
+        next: (analysis) => {
+          emitted = true;
+          loadedOnce = true;
+          consecutiveFailures = 0;
+          subscriber.next(analysis);
+          if (stopped) {
+            return;
           }
+          if (isTerminalStatus(analysis.status)) {
+            stopped = true;
+            subscriber.complete();
+          } else {
+            schedule(intervalMs);
+          }
+        },
+        error: (error: unknown) => {
+          if (stopped) {
+            return;
+          }
+          const status = httpStatus(error);
+          if (!loadedOnce || (status !== null && PERMANENT_HTTP_STATUSES.has(status))) {
+            stopped = true;
+            subscriber.error(error);
+            return;
+          }
+          consecutiveFailures += 1;
           options.onPollError?.(error);
-          return EMPTY;
-        }),
-      ),
-    ),
-    takeWhile((analysis) => {
-      loadedOnce = true;
-      return !isTerminalStatus(analysis.status);
-    }, true),
-  );
+          const backoffMs = Math.min(maxBackoffMs, intervalMs * 2 ** (consecutiveFailures - 1));
+          schedule(backoffMs);
+        },
+        complete: () => {
+          // An HTTP fetch emits before completing; if one ever completes
+          // empty, keep polling rather than leaving the page hanging.
+          if (!stopped && !emitted) {
+            schedule(intervalMs);
+          }
+        },
+      });
+    };
+
+    attempt();
+    return () => {
+      stopped = true;
+      pending?.unsubscribe();
+    };
+  });
 }
 
 export type StageState = 'done' | 'current' | 'upcoming' | 'failed';

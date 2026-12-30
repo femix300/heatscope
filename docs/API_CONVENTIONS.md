@@ -405,7 +405,11 @@ configurable in settings:
   client bug or abuse, and the logs should make which one obvious.
 - Polling job status is expected behaviour and sits in the general bucket. Clients
   poll at most every 2 seconds per job and stop on terminal states; the frontend
-  implements this and the API documentation states it for other clients.
+  implements this and the API documentation states it for other clients. The
+  frontend schedules each poll after the previous response arrives (so a slow
+  response still counts), backs off exponentially up to 30 seconds after
+  repeated transient failures, and stops polling on a permanent failure
+  (400/401/403/404) instead of retrying it forever.
 
 ## Async job contract
 
@@ -432,7 +436,13 @@ configurable in settings:
   values, heat classification, and whether its value includes synthetic variation.
   `bandCounts` counts cells per heat band; it is not an area share, because
   clipped edge cells cover less ground than full cells. The statistics mean is
-  area-weighted for the same reason.
+  area-weighted for the same reason. Statistics also record `heatThresholds`
+  (`moderateCelsius`, `highCelsius`, `veryHighCelsius`): the band edges in
+  force when the analysis was classified, so legends stay truthful if the
+  configured thresholds are tuned later. `heatThresholds` is null only on
+  analyses completed before thresholds were recorded; clients must show those
+  bands by name without numeric thresholds rather than assuming the current
+  defaults.
 - A succeeded result is immutable: the results response carries an `ETag` and
   `Cache-Control: private`, and a request whose `If-None-Match` matches returns
   304 with no body. Responses over 1 KB are gzip-compressed when the client

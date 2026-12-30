@@ -120,6 +120,31 @@ describe('AnalysisSubmitComponent', () => {
     expect(calls).toBe(1);
   });
 
+  it('disables cancel, navigation, and the form while a submission is in flight', async () => {
+    const pending = new Subject<AnalysisResponse>();
+    const { fixture, element } = await renderSubmit(() => pending.asObservable());
+    setName(element, 'December heat');
+    fixture.detectChanges();
+    submitForm(element);
+    fixture.detectChanges();
+
+    const links = [...element.querySelectorAll('a')].map((link) => link.textContent?.trim());
+    expect(links).not.toContain('Cancel');
+    expect(links).not.toContain('All analyses');
+    expect(element.textContent ?? '').toContain('Cancel');
+    expect(element.querySelector('[aria-disabled="true"]')).not.toBeNull();
+    expect(element.querySelector<HTMLInputElement>('#analysis-name')?.disabled).toBe(true);
+    expect(element.querySelector<HTMLSelectElement>('#analysis-area')?.disabled).toBe(true);
+    expect(fixture.componentInstance.canLeave()).toBe(false);
+
+    pending.error(new Error('down'));
+    fixture.detectChanges();
+    const linksAfter = [...element.querySelectorAll('a')].map((link) => link.textContent?.trim());
+    expect(linksAfter).toContain('Cancel');
+    expect(element.querySelector<HTMLInputElement>('#analysis-name')?.disabled).toBe(false);
+    expect(fixture.componentInstance.canLeave()).toBe(true);
+  });
+
   it('reuses the idempotency key on retry and regenerates it after an edit', async () => {
     const keys: string[] = [];
     const { fixture, element } = await renderSubmit((_payload, key) => {
@@ -145,9 +170,14 @@ describe('AnalysisSubmitComponent', () => {
     setName(element, 'January heat');
     fixture.detectChanges();
     submitForm(element);
+    // Editing back to the original payload reuses its original key.
+    setName(element, 'December heat');
+    fixture.detectChanges();
+    submitForm(element);
 
-    expect(keys).toHaveLength(3);
+    expect(keys).toHaveLength(4);
     expect(keys[1]).toBe(keys[0]);
     expect(keys[2]).not.toBe(keys[0]);
+    expect(keys[3]).toBe(keys[0]);
   });
 });

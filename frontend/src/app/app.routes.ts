@@ -1,6 +1,7 @@
 import { Routes } from '@angular/router';
 
 import { authGuard, guestGuard } from './core/auth.guards';
+import { unsavedSubmissionGuard } from './core/unsaved-submission.guard';
 
 export const routes: Routes = [
   { path: '', pathMatch: 'full', redirectTo: 'dashboard' },
@@ -60,6 +61,7 @@ export const routes: Routes = [
   {
     path: 'analyses/new',
     canActivate: [authGuard],
+    canDeactivate: [unsavedSubmissionGuard],
     loadComponent: () =>
       import('./features/analyses/analysis-submit.component').then(
         (module) => module.AnalysisSubmitComponent,

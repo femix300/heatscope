@@ -9,7 +9,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
-import { EMPTY, Subject, catchError, switchMap } from 'rxjs';
+import { EMPTY, Subject, catchError, finalize, switchMap } from 'rxjs';
 
 import type {
   AnalysisResponse,
@@ -47,8 +47,8 @@ const AREA_FILTER_LIMIT = 100;
         <div>
           <h1>Analyses</h1>
           <p>
-            Every heat analysis you have submitted, newest first. Synthetic and hybrid results are
-            labelled in the data mode column.
+            Every heat analysis you have submitted, {{ sortDescription() }}. Synthetic and hybrid
+            results are labelled in the data mode column.
           </p>
         </div>
         <a class="button" routerLink="/analyses/new">New analysis</a>
@@ -74,8 +74,8 @@ const AREA_FILTER_LIMIT = 100;
           </select>
           @if (areasTruncated()) {
             <span class="hint">
-              Showing the first {{ areaFilterLimit }} areas by name; older areas are not in this
-              filter.
+              Showing the first {{ areaFilterLimit }} areas by name; areas later in the alphabet are
+              not in this filter.
             </span>
           }
           @if (areasError(); as message) {
@@ -108,18 +108,33 @@ const AREA_FILTER_LIMIT = 100;
         </section>
       } @else if (analyses().length === 0) {
         <section class="card empty-state">
-          @if (hasFilters()) {
-            <h2>No analyses match these filters</h2>
-            <p class="muted">Try a different status or area.</p>
-            <button type="button" class="button button-secondary" (click)="clearFilters()">
-              Clear filters
-            </button>
-          } @else {
-            <h2>No analyses yet</h2>
-            <p class="muted">Submit an analysis over one of your areas to see it here.</p>
-            <a class="button" routerLink="/analyses/new">New analysis</a>
+          @if (pagination(); as page) {
+            @if (page.total > 0) {
+              <h2>No analyses on this page</h2>
+              <p class="muted">
+                This page is empty, but {{ page.total }} analyses match. Go back a page to see them.
+              </p>
+              <button type="button" class="button" (click)="onPageChange(1)">
+                Go to the first page
+              </button>
+            } @else if (hasFilters()) {
+              <h2>No analyses match these filters</h2>
+              <p class="muted">Try a different status or area.</p>
+              <button type="button" class="button button-secondary" (click)="clearFilters()">
+                Clear filters
+              </button>
+            } @else {
+              <h2>No analyses yet</h2>
+              <p class="muted">Submit an analysis over one of your areas to see it here.</p>
+              <a class="button" routerLink="/analyses/new">New analysis</a>
+            }
           }
         </section>
+        @if (pagination(); as page) {
+          @if (page.total > 0) {
+            <app-pagination-controls [pagination]="page" (pageChange)="onPageChange($event)" />
+          }
+        }
       } @else {
         <section class="card">
           <div class="table-wrap">
@@ -209,6 +224,28 @@ export class AnalysisListComponent implements OnInit {
   private readonly areaNames = computed(
     () => new Map(this.areas().map((area) => [area.id, area.name])),
   );
+  // Names for areas outside the filter list, fetched per distinct id so the
+  // history column never mislabels them.
+  private readonly resolvedAreaNames = signal<ReadonlyMap<string, string>>(new Map());
+  private readonly pendingAreaNames = signal<ReadonlySet<string>>(new Set());
+  private readonly attemptedAreaNames = new Set<string>();
+
+  protected readonly sortDescription = computed(() => {
+    switch (this.sort()) {
+      case '-createdAt':
+        return 'newest first';
+      case 'createdAt':
+        return 'oldest first';
+      case 'name':
+        return 'sorted by name, A to Z';
+      case '-name':
+        return 'sorted by name, Z to A';
+      case 'status':
+        return 'sorted by status, A to Z';
+      case '-status':
+        return 'sorted by status, Z to A';
+    }
+  });
 
   ngOnInit(): void {
     this.queries
@@ -226,16 +263,71 @@ export class AnalysisListComponent implements OnInit {
         takeUntilDestroyed(this.destroyRef),
       )
       .subscribe((result) => {
+        const { pagination } = result;
+        if (result.items.length === 0 && pagination.total > 0 && pagination.page > 1) {
+          // The page emptied under us (deletions elsewhere, or a stale
+          // page number): step back to the last page that has items
+          // instead of stranding the user on an empty page.
+          const lastPage = Math.max(1, pagination.totalPages);
+          const target = Math.min(pagination.page - 1, lastPage);
+          if (target !== this.page()) {
+            this.page.set(target);
+            this.reload();
+            return;
+          }
+        }
         this.analyses.set(result.items);
-        this.pagination.set(result.pagination);
+        this.pagination.set(pagination);
         this.loading.set(false);
+        this.resolveMissingAreaNames();
       });
     this.loadAreas();
     this.reload();
   }
 
   protected areaName(areaId: string): string {
-    return this.areaNames().get(areaId) ?? 'Area not in filter list';
+    const known = this.areaNames().get(areaId) ?? this.resolvedAreaNames().get(areaId);
+    if (known !== undefined) {
+      return known;
+    }
+    return this.pendingAreaNames().has(areaId) ? 'Loading area name' : 'Area unavailable';
+  }
+
+  private resolveMissingAreaNames(): void {
+    const missing = new Set<string>();
+    for (const analysis of this.analyses()) {
+      if (
+        !this.areaNames().has(analysis.areaId) &&
+        !this.resolvedAreaNames().has(analysis.areaId) &&
+        !this.attemptedAreaNames.has(analysis.areaId)
+      ) {
+        missing.add(analysis.areaId);
+      }
+    }
+    for (const areaId of missing) {
+      this.attemptedAreaNames.add(areaId);
+      this.pendingAreaNames.update((pending) => new Set(pending).add(areaId));
+      this.areasApi
+        .get(areaId)
+        .pipe(
+          finalize(() =>
+            this.pendingAreaNames.update((pending) => {
+              const next = new Set(pending);
+              next.delete(areaId);
+              return next;
+            }),
+          ),
+          takeUntilDestroyed(this.destroyRef),
+        )
+        .subscribe({
+          next: (area) =>
+            this.resolvedAreaNames.update((names) => new Map(names).set(area.id, area.name)),
+          // A deleted or unreachable area stays 'Area unavailable' rather
+          // than borrowing another area's name. Clearing the attempt lets
+          // the next history load retry a transient failure.
+          error: () => this.attemptedAreaNames.delete(areaId),
+        });
+    }
   }
 
   protected onStatusChange(event: Event): void {
