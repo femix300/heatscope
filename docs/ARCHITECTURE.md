@@ -459,8 +459,11 @@ Celery.
    hybrid provider, using the configured seed so a retry reproduces identical
    cells.
 6. **Compute statistics and classification.** Mean, minimum, maximum, and the
-   heat classification per cell and area-weighted statistics overall. Stage:
-   `classifying`.
+   heat classification per cell and area-weighted statistics overall. The
+   thresholds used for classification are recorded in the statistics
+   (`heatThresholds`) so results remain truthful if configuration changes
+   later; analyses completed before this was recorded return
+   `heatThresholds: null` and are labelled as such. Stage: `classifying`.
 7. **Persist results.** Replace any previous cells for this analysis and write the
    new cells, summary statistics, and provenance in one transaction. Replacing
    rather than appending is what makes a retry after a partial failure safe.
@@ -718,9 +721,11 @@ or deletes them.
   and route guards. Guards are a UX convenience; the API enforces authorization
   regardless of what the UI shows.
 - State: Signals for component and feature-local state. RxJS for streams that are
-  genuinely streams: HTTP, job status polling, map events. Polling stops on
-  terminal job states and on component teardown; a leaked interval polling forever
-  is a bug the tests should catch.
+  genuinely streams: HTTP, job status polling, map events. Analysis polling
+  schedules the next request only after the previous response, backs off after
+  transient failures, and stops on terminal job states, permanent failures, and
+  component teardown; a leaked interval polling forever is a bug the tests
+  should catch.
 - API access goes through typed services in `core/` using the generated types in
   `src/app/api/generated/`, generated from the committed OpenAPI snapshot at
   `src/app/api/openapi.json` (`npm run generate:api` in `frontend/`; CI checks
@@ -730,11 +735,19 @@ or deletes them.
   folders land with Phase 6; there are no placeholder routes for them.
 - The access token lives in memory only, never in localStorage or sessionStorage.
   The refresh token is an HttpOnly cookie the JavaScript cannot read. On page
-  reload, the app calls the refresh endpoint to restore the session.
+  reload, the app calls the refresh endpoint to restore the session. Cookie-
+  mutating auth calls are serialised across tabs with the Web Locks API where
+  available, so two tabs cannot present the same single-use refresh token;
+  browsers without Web Locks fall back to per-tab single-flight. A session epoch
+  drops stale login, logout, and refresh completions. Only a definitive 401/403
+  refresh failure clears the session; transient network, 429, and 5xx failures
+  preserve it. BroadcastChannel syncs login/logout state between tabs without
+  sending tokens.
 - Maps use Leaflet. GeoJSON layers render analysis cells; the legend always states
-  the data mode and that cell values include modelled variation when the mode is
-  hybrid or synthetic. Map components own their Leaflet instance lifecycle and
-  remove it on teardown.
+  the data mode, the heat thresholds recorded with the analysis, and that cell
+  values include modelled variation when the mode is hybrid or synthetic. Map
+  components own their Leaflet instance lifecycle, recreate it when their
+  container element is replaced, and remove it on teardown.
 - Charts use ECharts, wrapped in components that take data as inputs. Chart
   configuration does not leak into feature services.
 

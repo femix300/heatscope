@@ -231,10 +231,14 @@ Providers and integrations:
 
 ## Frontend tests
 
-- Unit tests cover: auth guard redirects, login and registration form validation,
-  server error mapping to form fields, analysis polling start, stop on terminal
-  state, and teardown on destroy, heatmap layer construction from GeoJSON, chart data
-  shaping, monitoring rule form behaviour, alert list rendering and mark-read flows.
+- Unit tests cover: auth guard redirects, cross-tab refresh locking, session-epoch
+  races, transient versus definitive refresh failures, logout failure surfacing,
+  login and registration form validation, server error mapping to form fields,
+  analysis polling slow responses, backoff, permanent failures, stop on terminal
+  state, and teardown on destroy, map container replacement, out-of-order area
+  loads, empty-page pagination recovery, heatmap layer construction from GeoJSON,
+  recorded heat thresholds, chart data shaping, monitoring rule form behaviour,
+  alert list rendering and mark-read flows.
 - Component tests assert rendered behaviour and user-visible states (loading, empty,
   error, synthetic-data labelling), not internal implementation details.
 - API interaction in unit tests uses the generated client types with stubbed
