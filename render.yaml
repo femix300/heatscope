@@ -107,7 +107,8 @@ services:
     runtime: docker
     plan: free
     region: frankfurt
-    branch: feature/angular-dashboard
+    # Track merged code only; feature branches deploy through pull requests.
+    branch: main
     rootDir: backend
     dockerfilePath: ./Dockerfile
     dockerContext: .
