@@ -113,6 +113,75 @@ describe('AreaListComponent', () => {
     expect(element.textContent).toContain('Ikeja GRA');
   });
 
+  it('offers a way back when deletions elsewhere emptied the current page', async () => {
+    const list = vi
+      .fn()
+      .mockReturnValueOnce(
+        of({
+          items: [],
+          pagination: { page: 3, limit: 10, total: 20, totalPages: 2 },
+        } satisfies Page<AreaResponse>),
+      )
+      .mockReturnValue(
+        of({
+          items: [ikeja],
+          pagination: { page: 2, limit: 10, total: 20, totalPages: 2 },
+        } satisfies Page<AreaResponse>),
+      );
+    const element = await setup({ list });
+
+    expect(element.textContent).not.toContain('No areas yet');
+    expect(element.textContent).toContain('No areas on this page');
+    expect(element.textContent).toContain('20 areas');
+    expect(element.textContent).toContain('No areas on this page to show on the map');
+    const buttons = [...element.querySelectorAll('button')];
+    const previous = buttons.find((button) => button.textContent?.trim() === 'Previous');
+    const next = buttons.find((button) => button.textContent?.trim() === 'Next');
+    expect(previous?.disabled).toBe(false);
+    expect(next?.disabled).toBe(true);
+
+    previous?.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(list).toHaveBeenLastCalledWith({ page: 2, limit: 10, sort: '-createdAt' });
+    expect(element.textContent).toContain('Ikeja GRA');
+  });
+
+  it('recovers to the first page when totalPages collapsed below the current page', async () => {
+    const list = vi
+      .fn()
+      .mockReturnValueOnce(
+        of({
+          items: [],
+          pagination: { page: 2, limit: 10, total: 5, totalPages: 1 },
+        } satisfies Page<AreaResponse>),
+      )
+      .mockReturnValue(
+        of({
+          items: [ikeja],
+          pagination: { page: 1, limit: 10, total: 5, totalPages: 1 },
+        } satisfies Page<AreaResponse>),
+      );
+    const element = await setup({ list });
+
+    expect(element.textContent).toContain('No areas on this page');
+    expect(element.textContent).toContain('5 areas');
+    const first = [...element.querySelectorAll('button')].find(
+      (button) => button.textContent?.trim() === 'First',
+    );
+    expect(first?.disabled).toBe(false);
+
+    first?.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(list).toHaveBeenLastCalledWith({ page: 1, limit: 10, sort: '-createdAt' });
+    expect(element.textContent).toContain('Ikeja GRA');
+  });
+
   it('treats a 404 on delete as already deleted and refreshes', async () => {
     const list = vi
       .fn()

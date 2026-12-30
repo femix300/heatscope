@@ -14,7 +14,14 @@ export interface DrawingMapHandlers {
 }
 
 export interface DrawingMapHandle {
-  setVertices(vertices: readonly LatLngVertex[], finished: boolean): void;
+  // Holes are the stored geometry's inner rings, drawn as cut-outs while the
+  // shell is untouched. The caller stops passing them once the vertices
+  // change, because saving then replaces the geometry with a single ring.
+  setVertices(
+    vertices: readonly LatLngVertex[],
+    finished: boolean,
+    holes?: ReadonlyArray<readonly LatLngVertex[]>,
+  ): void;
   fitToVertices(vertices: readonly LatLngVertex[]): void;
   remove(): void;
 }
@@ -88,14 +95,20 @@ export class AreaMapService {
     map.on('mouseout', () => handlers.onHover(null));
 
     return {
-      setVertices(vertices, finished) {
+      setVertices(vertices, finished, holes = []) {
         if (removed) {
           return;
         }
         layer.clearLayers();
         const points = vertices.map((vertex): [number, number] => [vertex.lat, vertex.lng]);
         if (points.length >= 3) {
-          L.polygon(points, {
+          const rings = [
+            points,
+            ...holes
+              .filter((hole) => hole.length >= 3)
+              .map((hole) => hole.map((vertex): [number, number] => [vertex.lat, vertex.lng])),
+          ];
+          L.polygon(rings, {
             ...POLYGON_STYLE,
             dashArray: finished ? undefined : '6 4',
           }).addTo(layer);

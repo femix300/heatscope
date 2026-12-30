@@ -9,6 +9,7 @@ import {
   inject,
   input,
   signal,
+  untracked,
   viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -20,13 +21,14 @@ import {
   ValidationErrors,
 } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
-import { finalize } from 'rxjs';
+import { finalize, type Subscription } from 'rxjs';
 
 import type { AreaUpdate } from '../../api/generated/types.gen';
 import { apiErrorMessage, apiFieldErrors, httpStatus } from '../../core/api-error';
 import { AreasApiService } from '../../core/api/areas-api.service';
 import { AreaMapService, type DrawingMapHandle } from './area-map.service';
 import {
+  holeRingsToVertices,
   sameVertex,
   sameVertices,
   shellRingToVertices,
@@ -103,7 +105,7 @@ const NAME_MAX_LENGTH = 120;
               <p class="hint" id="polygon-instructions">
                 Click the map to add vertices in order around the boundary, then finish the polygon.
                 The ring is closed back to the first vertex for you. You can also type a latitude
-                and longitude below and add that vertex without the map.
+                and longitude below and press Enter to add that vertex without the map.
               </p>
               <div
                 #mapContainer
@@ -126,8 +128,8 @@ const NAME_MAX_LENGTH = 120;
                   This area's stored geometry has holes.
                   {{
                     geometryChanged()
-                      ? 'You have changed the vertices, so saving replaces the geometry with the single ring drawn here and the holes are dropped.'
-                      : 'Saving now only updates the name, so the holes are preserved. Changing any vertex replaces the geometry with a single ring and drops the holes.'
+                      ? 'You have changed the vertices, so the holes are no longer drawn: saving replaces the geometry with the single ring drawn here and the holes are dropped.'
+                      : 'They are drawn as cut-outs on the map. Saving now only updates the name, so the holes are preserved. Changing any vertex replaces the geometry with a single ring and drops the holes.'
                   }}
                 </p>
               }
@@ -183,6 +185,7 @@ const NAME_MAX_LENGTH = 120;
                     min="-90"
                     max="90"
                     formControlName="latitude"
+                    (keydown.enter)="onCoordinateEnter($event)"
                   />
                 </div>
                 <div class="field">
@@ -194,6 +197,7 @@ const NAME_MAX_LENGTH = 120;
                     min="-180"
                     max="180"
                     formControlName="longitude"
+                    (keydown.enter)="onCoordinateEnter($event)"
                   />
                 </div>
                 <button
@@ -328,17 +332,32 @@ export class AreaFormComponent implements OnDestroy {
   protected readonly formError = signal<string | null>(null);
   protected readonly geometryError = signal<string | null>(null);
   protected readonly mapError = signal<string | null>(null);
-  protected readonly hasHoles = signal(false);
 
   private readonly originalVertices = signal<LatLngVertex[]>([]);
+  private readonly holes = signal<LatLngVertex[][]>([]);
   private readonly mapHandle = signal<DrawingMapHandle | null>(null);
-  private mapCreating = false;
+  // The container element the current handle (or in-flight creation) belongs
+  // to. The template destroys and recreates the map div whenever the loading
+  // or error branch replaces the form, so element identity, not the handle,
+  // decides whether the live map is still on screen.
+  private mapElement: HTMLElement | null = null;
+  private mapGeneration = 0;
+  private loadGeneration = 0;
+  private loadSubscription: Subscription | null = null;
   private destroyed = false;
   private loadedAreaId: string | null = null;
 
   protected readonly isEdit = computed(() => this.areaId() !== undefined);
   protected readonly geometryChanged = computed(
     () => !sameVertices(this.vertices(), this.originalVertices()),
+  );
+  protected readonly hasHoles = computed(() => this.holes().length > 0);
+  // Holes are only drawn while the shell is untouched: once a vertex changes,
+  // saving replaces the geometry with a single ring, so showing cut-outs
+  // would promise geometry that is about to be dropped. Undoing back to the
+  // stored vertices draws them again, matching the rename-only save.
+  private readonly visibleHoles = computed<LatLngVertex[][]>(() =>
+    this.geometryChanged() ? [] : this.holes(),
   );
   protected readonly statusText = computed(() => {
     const count = this.vertices().length;
@@ -361,13 +380,28 @@ export class AreaFormComponent implements OnDestroy {
 
   constructor() {
     effect(() => {
-      const element = this.mapContainer()?.nativeElement;
-      if (element && !this.mapHandle() && !this.mapCreating) {
-        void this.createMap(element);
+      const element = this.mapContainer()?.nativeElement ?? null;
+      if (element === this.mapElement) {
+        return;
+      }
+      // The container was destroyed or replaced (loading branch, error
+      // branch, route reuse): the old handle points at a detached div, so
+      // remove it and build a fresh map in the live container. Bumping the
+      // generation also invalidates any creation still in flight for the
+      // previous container.
+      this.mapGeneration += 1;
+      this.mapElement = element;
+      untracked(() => {
+        this.mapHandle()?.remove();
+        this.mapHandle.set(null);
+        this.hover.set(null);
+      });
+      if (element) {
+        void this.createMap(element, this.mapGeneration);
       }
     });
     effect(() => {
-      this.mapHandle()?.setVertices(this.vertices(), this.finished());
+      this.mapHandle()?.setVertices(this.vertices(), this.finished(), this.visibleHoles());
     });
     effect(() => {
       // The edit route reuses this component when only the id changes.
@@ -380,6 +414,9 @@ export class AreaFormComponent implements OnDestroy {
 
   ngOnDestroy(): void {
     this.destroyed = true;
+    this.mapGeneration += 1;
+    this.loadGeneration += 1;
+    this.mapElement = null;
     this.mapHandle()?.remove();
     this.mapHandle.set(null);
   }
@@ -389,26 +426,55 @@ export class AreaFormComponent implements OnDestroy {
     if (areaId === undefined) {
       return;
     }
+    // Edit-to-edit navigation can leave an earlier GET in flight. Cancel it
+    // and stamp this load with a generation, so a response that still lands
+    // out of order can never overwrite the current area's form (which would
+    // then be PATCHed onto the wrong id on save).
+    this.loadGeneration += 1;
+    const generation = this.loadGeneration;
+    this.loadSubscription?.unsubscribe();
     this.loadedAreaId = areaId;
     this.loadingArea.set(true);
     this.loadError.set(null);
-    this.areasApi
+    this.formError.set(null);
+    this.geometryError.set(null);
+    this.form.reset({ name: '' });
+    this.coordinateForm.reset();
+    this.vertices.set([]);
+    this.originalVertices.set([]);
+    this.holes.set([]);
+    this.finished.set(false);
+    this.loadSubscription = this.areasApi
       .get(areaId)
       .pipe(
-        finalize(() => this.loadingArea.set(false)),
+        finalize(() => {
+          // Only the current load may end the loading state; a superseded
+          // load finalizing late must not reveal the form mid-fetch.
+          if (generation === this.loadGeneration && !this.destroyed) {
+            this.loadingArea.set(false);
+          }
+        }),
         takeUntilDestroyed(this.destroyRef),
       )
       .subscribe({
         next: (area) => {
+          if (generation !== this.loadGeneration || this.destroyed) {
+            return;
+          }
           const vertices = shellRingToVertices(area.geometry);
           this.form.controls.name.setValue(area.name);
           this.vertices.set(vertices);
           this.originalVertices.set(vertices);
-          this.hasHoles.set(area.geometry.coordinates.length > 1);
+          this.holes.set(holeRingsToVertices(area.geometry));
           this.finished.set(true);
+          // When the container survives the load the handle is already live;
+          // when it is recreated, createMap fits once the new map exists.
           this.mapHandle()?.fitToVertices(vertices);
         },
         error: (error: unknown) => {
+          if (generation !== this.loadGeneration || this.destroyed) {
+            return;
+          }
           this.loadError.set(
             httpStatus(error) === 404
               ? 'This area does not exist, or it was already deleted.'
@@ -450,6 +516,13 @@ export class AreaFormComponent implements OnDestroy {
     }
     this.geometryError.set(null);
     this.vertices.update((vertices) => [...vertices, vertex]);
+  }
+
+  protected onCoordinateEnter(event: Event): void {
+    // Enter inside the coordinate fields adds the typed vertex; without this
+    // the browser implicitly submits the form and the vertex is lost.
+    event.preventDefault();
+    this.addCoordinateVertex();
   }
 
   protected addCoordinateVertex(): void {
@@ -505,6 +578,9 @@ export class AreaFormComponent implements OnDestroy {
   }
 
   protected submit(): void {
+    if (this.loadingArea()) {
+      return;
+    }
     this.formError.set(null);
     this.geometryError.set(null);
     if (this.form.invalid) {
@@ -580,14 +656,17 @@ export class AreaFormComponent implements OnDestroy {
     }
   }
 
-  private async createMap(element: HTMLElement): Promise<void> {
-    this.mapCreating = true;
+  private async createMap(element: HTMLElement, generation: number): Promise<void> {
+    this.mapError.set(null);
     try {
       const handle = await this.areaMap.createDrawing(element, {
         onVertex: (vertex) => this.addVertex(vertex),
         onHover: (vertex) => this.hover.set(vertex),
       });
-      if (this.destroyed) {
+      // Creation is async (Leaflet loads lazily): if the container changed
+      // or the component was destroyed meanwhile, this handle belongs to a
+      // detached div and must not become the live map.
+      if (this.destroyed || generation !== this.mapGeneration || this.mapElement !== element) {
         handle.remove();
         return;
       }
@@ -596,11 +675,11 @@ export class AreaFormComponent implements OnDestroy {
         handle.fitToVertices(this.vertices());
       }
     } catch {
-      this.mapError.set(
-        'The map could not be loaded. You can still add vertices by coordinates below.',
-      );
-    } finally {
-      this.mapCreating = false;
+      if (!this.destroyed && generation === this.mapGeneration && this.mapElement === element) {
+        this.mapError.set(
+          'The map could not be loaded. You can still add vertices by coordinates below.',
+        );
+      }
     }
   }
 }

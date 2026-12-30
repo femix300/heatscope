@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 
 import type { PaginationMetaModel } from '../api/generated/types.gen';
 
@@ -6,8 +6,16 @@ import type { PaginationMetaModel } from '../api/generated/types.gen';
   selector: 'app-pagination-controls',
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    @if (pagination().totalPages > 1) {
+    @if (visible()) {
       <nav class="pagination" aria-label="Pagination">
+        <button
+          type="button"
+          class="button button-secondary"
+          [disabled]="pagination().page <= 1"
+          (click)="pageChange.emit(1)"
+        >
+          First
+        </button>
         <button
           type="button"
           class="button button-secondary"
@@ -43,4 +51,11 @@ import type { PaginationMetaModel } from '../api/generated/types.gen';
 export class PaginationControlsComponent {
   readonly pagination = input.required<PaginationMetaModel>();
   readonly pageChange = output<number>();
+
+  // A page beyond the last one (items deleted elsewhere emptied it) reports
+  // totalPages below page, possibly 1 or 0. The controls must still render
+  // then, or there is no way back to the pages that hold the items.
+  protected readonly visible = computed(
+    () => this.pagination().totalPages > 1 || this.pagination().page > 1,
+  );
 }

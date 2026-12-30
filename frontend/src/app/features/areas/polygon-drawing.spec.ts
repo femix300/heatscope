@@ -1,5 +1,6 @@
 import {
   geometryVertexCount,
+  holeRingsToVertices,
   sameVertices,
   shellRingToVertices,
   validateVertices,
@@ -54,6 +55,109 @@ describe('validateVertices', () => {
       'Longitude',
     );
   });
+
+  it('rejects a bowtie whose opposite edges cross', () => {
+    expect(
+      validateVertices([
+        { lat: 6.4, lng: 3.3 },
+        { lat: 6.6, lng: 3.5 },
+        { lat: 6.4, lng: 3.5 },
+        { lat: 6.6, lng: 3.3 },
+      ]),
+    ).toContain('crosses or touches itself');
+  });
+
+  it('rejects a vertex repeated later in the ring', () => {
+    expect(
+      validateVertices([
+        { lat: 0, lng: 0 },
+        { lat: 0, lng: 4 },
+        { lat: 2, lng: 2 },
+        { lat: 4, lng: 4 },
+        { lat: 4, lng: 0 },
+        { lat: 2, lng: 2 },
+      ]),
+    ).toContain('crosses or touches itself');
+  });
+
+  it('rejects a vertex lying on a non-adjacent edge', () => {
+    expect(
+      validateVertices([
+        { lat: 0, lng: 0 },
+        { lat: 0, lng: 4 },
+        { lat: 4, lng: 4 },
+        { lat: 4, lng: 0 },
+        { lat: 0, lng: 2 },
+      ]),
+    ).toContain('crosses or touches itself');
+  });
+
+  it('rejects a spike that doubles back along the previous edge', () => {
+    expect(
+      validateVertices([
+        { lat: 0, lng: 0 },
+        { lat: 0, lng: 4 },
+        { lat: 4, lng: 4 },
+        { lat: 2, lng: 2 },
+        { lat: 3, lng: 3 },
+        { lat: 4, lng: 0 },
+      ]),
+    ).toContain('crosses or touches itself');
+  });
+
+  it('rejects collinear vertices with zero area', () => {
+    expect(
+      validateVertices([
+        { lat: 6.4, lng: 3.3 },
+        { lat: 6.5, lng: 3.4 },
+        { lat: 6.6, lng: 3.5 },
+      ]),
+    ).toContain('crosses or touches itself');
+    expect(
+      validateVertices([
+        { lat: 6.4, lng: 3.3 },
+        { lat: 6.4, lng: 3.4 },
+        { lat: 6.4, lng: 3.5 },
+        { lat: 6.4, lng: 3.6 },
+      ]),
+    ).toContain('crosses or touches itself');
+  });
+
+  it('accepts a concave ring', () => {
+    expect(
+      validateVertices([
+        { lat: 0, lng: 0 },
+        { lat: 0, lng: 4 },
+        { lat: 4, lng: 4 },
+        { lat: 2, lng: 2 },
+        { lat: 4, lng: 0 },
+      ]),
+    ).toBeNull();
+  });
+
+  it('accepts a collinear vertex continuing along an edge', () => {
+    expect(
+      validateVertices([
+        { lat: 0, lng: 0 },
+        { lat: 0, lng: 2 },
+        { lat: 0, lng: 4 },
+        { lat: 4, lng: 4 },
+        { lat: 4, lng: 0 },
+      ]),
+    ).toBeNull();
+  });
+
+  it('accepts a vertex close to, but not on, another edge', () => {
+    expect(
+      validateVertices([
+        { lat: 0, lng: 0 },
+        { lat: 0, lng: 4 },
+        { lat: 4, lng: 4 },
+        { lat: 4, lng: 0 },
+        { lat: 2, lng: 0.001 },
+      ]),
+    ).toBeNull();
+  });
 });
 
 describe('shellRingToVertices', () => {
@@ -75,6 +179,51 @@ describe('shellRingToVertices', () => {
         ],
       }),
     ).toEqual(lagosTriangle);
+  });
+});
+
+describe('holeRingsToVertices', () => {
+  it('returns each hole ring without its closing duplicate', () => {
+    expect(
+      holeRingsToVertices({
+        type: 'Polygon',
+        coordinates: [
+          [
+            [3.3, 6.4],
+            [3.5, 6.4],
+            [3.5, 6.6],
+            [3.3, 6.4],
+          ],
+          [
+            [3.38, 6.48],
+            [3.42, 6.48],
+            [3.42, 6.52],
+            [3.38, 6.48],
+          ],
+          [
+            [3.44, 6.54],
+            [3.46, 6.54],
+            [3.46, 6.56],
+            [3.44, 6.54],
+          ],
+        ],
+      }),
+    ).toEqual([
+      [
+        { lat: 6.48, lng: 3.38 },
+        { lat: 6.48, lng: 3.42 },
+        { lat: 6.52, lng: 3.42 },
+      ],
+      [
+        { lat: 6.54, lng: 3.44 },
+        { lat: 6.54, lng: 3.46 },
+        { lat: 6.56, lng: 3.46 },
+      ],
+    ]);
+  });
+
+  it('returns no holes for a single-ring geometry', () => {
+    expect(holeRingsToVertices(verticesToPolygon(lagosTriangle))).toEqual([]);
   });
 });
 

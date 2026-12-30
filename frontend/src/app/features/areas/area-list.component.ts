@@ -63,7 +63,17 @@ const PAGE_LIMIT = 10;
         @if (mapError(); as message) {
           <p class="hint map-note">{{ message }}</p>
         } @else if (!loading() && areas().length === 0) {
-          <p class="hint map-note">No areas to show on the map yet. The map is centred on Lagos.</p>
+          @if (pagination(); as meta) {
+            @if (meta.total > 0) {
+              <p class="hint map-note">
+                No areas on this page to show on the map. The map is centred on Lagos.
+              </p>
+            } @else {
+              <p class="hint map-note">
+                No areas to show on the map yet. The map is centred on Lagos.
+              </p>
+            }
+          }
         }
       </section>
 
@@ -88,12 +98,26 @@ const PAGE_LIMIT = 10;
             <h2>Loading areas</h2>
             <p class="muted">Fetching your saved polygons.</p>
           </div>
-        } @else if (!loading() && areas().length === 0 && !error()) {
-          <div class="empty-state">
-            <h2>No areas yet</h2>
-            <p class="muted">Draw your first polygon to run a heat analysis on it.</p>
-            <a class="button" routerLink="/areas/new">Draw an area</a>
-          </div>
+        } @else if (areas().length === 0 && pagination(); as meta) {
+          @if (meta.total > 0) {
+            <div class="empty-state">
+              <h2>No areas on this page</h2>
+              <p class="muted">
+                Page {{ meta.page }} is empty, but you have {{ meta.total }}
+                {{ meta.total === 1 ? 'area' : 'areas' }} on earlier pages. They may have been
+                deleted elsewhere since this page loaded.
+              </p>
+              <div class="pagination-row recovery-pagination">
+                <app-pagination-controls [pagination]="meta" (pageChange)="changePage($event)" />
+              </div>
+            </div>
+          } @else if (!error()) {
+            <div class="empty-state">
+              <h2>No areas yet</h2>
+              <p class="muted">Draw your first polygon to run a heat analysis on it.</p>
+              <a class="button" routerLink="/areas/new">Draw an area</a>
+            </div>
+          }
         } @else if (areas().length > 0) {
           <div class="table-wrap">
             <table>
@@ -245,6 +269,12 @@ const PAGE_LIMIT = 10;
       padding: 0 1rem 1rem;
     }
 
+    .recovery-pagination {
+      display: flex;
+      justify-content: center;
+      padding: 0;
+    }
+
     @media (max-width: 720px) {
       .area-map {
         height: 240px;
@@ -333,6 +363,9 @@ export class AreaListComponent implements OnInit, OnDestroy {
   }
 
   protected changePage(page: number): void {
+    if (page < 1) {
+      return;
+    }
     this.page.set(page);
     this.confirmDeleteId.set(null);
     this.requestLoad();
