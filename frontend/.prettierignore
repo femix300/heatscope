@@ -1,0 +1,7 @@
+dist
+node_modules
+src/app/api/generated
+src/app/api/openapi.json
+playwright-report
+test-results
+package-lock.json

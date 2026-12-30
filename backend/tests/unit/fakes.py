@@ -145,6 +145,35 @@ class FakeAnalysisRepository:
             return None
         return analysis
 
+    async def list_for_owner(
+        self,
+        owner_id: uuid.UUID,
+        offset: int,
+        limit: int,
+        sort: str,
+        *,
+        status: AnalysisStatus | None,
+        area_id: uuid.UUID | None,
+    ) -> tuple[list[Analysis], int]:
+        owned = [
+            analysis
+            for analysis in self.analyses.values()
+            if analysis.owner_id == owner_id
+            and (status is None or analysis.status == status)
+            and (area_id is None or analysis.area_id == area_id)
+        ]
+        # Mirrors the SQL ordering, id tie-break included, so unit tests
+        # assert the same page contents integration tests see.
+        if sort in {"createdAt", "-createdAt"}:
+            owned.sort(key=lambda analysis: (analysis.created_at, analysis.id))
+        elif sort in {"name", "-name"}:
+            owned.sort(key=lambda analysis: (analysis.name, analysis.id))
+        else:
+            owned.sort(key=lambda analysis: (analysis.status, analysis.id))
+        if sort.startswith("-"):
+            owned.reverse()
+        return owned[offset : offset + limit], len(owned)
+
     async def get_by_id(self, analysis_id: uuid.UUID) -> Analysis | None:
         return self.analyses.get(analysis_id)
 

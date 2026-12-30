@@ -1,0 +1,62 @@
+{
+  "name": "heatscope-frontend",
+  "version": "0.1.0",
+  "scripts": {
+    "ng": "ng",
+    "start": "ng serve --host 0.0.0.0 --port 4200",
+    "prebuild": "node scripts/write-environment.mjs",
+    "build": "ng build --configuration production",
+    "watch": "ng build --watch --configuration development",
+    "test": "ng test --watch=false",
+    "test:scripts": "node --test scripts/write-environment.test.mjs",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.spec.json && tsc --noEmit -p tsconfig.e2e.json",
+    "generate:api": "node scripts/generate-api.mjs",
+    "check:api": "node scripts/check-api.mjs",
+    "e2e": "playwright test",
+    "e2e:install": "playwright install --with-deps chromium",
+    "audit": "npm audit --audit-level=high"
+  },
+  "private": true,
+  "packageManager": "npm@10.9.4",
+  "dependencies": {
+    "@angular/common": "^22.3.0",
+    "@angular/compiler": "^22.3.0",
+    "@angular/core": "^22.3.0",
+    "@angular/forms": "^22.3.0",
+    "@angular/platform-browser": "^22.3.0",
+    "@angular/router": "^22.3.0",
+    "echarts": "^6.1.0",
+    "leaflet": "^1.9.4",
+    "rxjs": "~7.8.0",
+    "tslib": "^2.3.0"
+  },
+  "devDependencies": {
+    "@angular/build": "^22.3.2",
+    "@angular/cli": "^22.3.2",
+    "@angular/compiler-cli": "^22.3.0",
+    "@hey-api/openapi-ts": "^0.99.0",
+    "@playwright/test": "^1.66.1",
+    "@types/leaflet": "^1.9.23",
+    "@types/node": "^24.19.5",
+    "angular-eslint": "^22.9.0",
+    "eslint": "^10.17.0",
+    "jsdom": "^31.0.0",
+    "prettier": "^3.8.1",
+    "typescript": "~6.0.2",
+    "typescript-eslint": "^8.79.0",
+    "vitest": "^5.0.0"
+  },
+  "engines": {
+    "node": "24.22.1",
+    "npm": "10.9.4"
+  },
+  "type": "module",
+  "overrides": {
+    "cross-spawn": "^7.1.2",
+    "js-yaml": "^4.3.3",
+    "semver": "^7.8.6"
+  }
+}

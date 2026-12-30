@@ -17,6 +17,10 @@ htmlcov/
 node_modules/
 dist/
 .angular/
+frontend/nginx.generated.conf
+.vercel/
+playwright-report/
+test-results/
 
 # Editors and OS
 .vscode/

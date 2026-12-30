@@ -85,12 +85,19 @@ promises what v1 implements; anything deferred is named as deferred.
   A new login is required after that.
 - Refresh cookie flags: `HttpOnly`, `Secure` in production, `SameSite=Lax`, path
   restricted to `/api/v1/auth`, so the cookie is not sent on ordinary API calls.
+- The Angular client serialises refresh, login, and logout across tabs with the
+  Web Locks API where available, so ordinary multi-tab use does not present a
+  rotated token and trip theft detection. Backend reuse detection is not
+  weakened with a grace window. Browsers without Web Locks retain the residual
+  cross-tab race. Cross-tab login/logout notifications never carry tokens.
 
 ### Logout and session end
 
 - `POST /api/v1/auth/logout` revokes the refresh session server-side and clears the
   cookie. Access tokens are short-lived and expire naturally; there is no access
-  token denylist in v1, which is why the lifetime is 15 minutes.
+  token denylist in v1, which is why the lifetime is 15 minutes. If the logout
+  request fails transiently, the frontend keeps the local session and tells the
+  user they are still signed in rather than pretending the server session ended.
 - Password change revokes all refresh sessions for the user.
 - Deferred: expired and revoked session rows are not yet cleaned up, and there
   is no cap on concurrent session families per user. Rows accumulate until a

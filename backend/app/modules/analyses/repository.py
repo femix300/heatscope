@@ -12,12 +12,24 @@ from app.modules.analyses.models import (
     AnalysisStatus,
 )
 
+SORT_FIELDS = frozenset({"createdAt", "-createdAt", "name", "-name", "status", "-status"})
+
 
 class AnalysisRepository(Protocol):
     async def create(self, analysis: Analysis) -> Analysis: ...
     async def get_by_id_for_owner(
         self, analysis_id: uuid.UUID, owner_id: uuid.UUID
     ) -> Analysis | None: ...
+    async def list_for_owner(
+        self,
+        owner_id: uuid.UUID,
+        offset: int,
+        limit: int,
+        sort: str,
+        *,
+        status: AnalysisStatus | None,
+        area_id: uuid.UUID | None,
+    ) -> tuple[list[Analysis], int]: ...
     async def get_by_id(self, analysis_id: uuid.UUID) -> Analysis | None: ...
     async def get_by_idempotency_key(
         self, owner_id: uuid.UUID, idempotency_key: str
@@ -86,6 +98,44 @@ class SqlAlchemyAnalysisRepository:
             select(Analysis).where(Analysis.id == analysis_id, Analysis.owner_id == owner_id)
         )
         return result.scalar_one_or_none()
+
+    async def list_for_owner(
+        self,
+        owner_id: uuid.UUID,
+        offset: int,
+        limit: int,
+        sort: str,
+        *,
+        status: AnalysisStatus | None,
+        area_id: uuid.UUID | None,
+    ) -> tuple[list[Analysis], int]:
+        # Ownership is the first condition, so a filter naming another
+        # user's area matches nothing instead of confirming it exists.
+        conditions = [Analysis.owner_id == owner_id]
+        if status is not None:
+            conditions.append(Analysis.status == status)
+        if area_id is not None:
+            conditions.append(Analysis.area_id == area_id)
+        total = await self._session.scalar(
+            select(func.count()).select_from(Analysis).where(*conditions)
+        )
+        query = select(Analysis).where(*conditions)
+        # The id tie-break follows the sort direction, as on areas, so
+        # equal primary values cannot repeat or skip across pages.
+        if sort == "createdAt":
+            query = query.order_by(Analysis.__table__.c.created_at.asc(), Analysis.id.asc())
+        elif sort == "name":
+            query = query.order_by(Analysis.name.asc(), Analysis.id.asc())
+        elif sort == "-name":
+            query = query.order_by(Analysis.name.desc(), Analysis.id.desc())
+        elif sort == "status":
+            query = query.order_by(Analysis.status.asc(), Analysis.id.asc())
+        elif sort == "-status":
+            query = query.order_by(Analysis.status.desc(), Analysis.id.desc())
+        else:
+            query = query.order_by(Analysis.__table__.c.created_at.desc(), Analysis.id.desc())
+        result = await self._session.execute(query.offset(offset).limit(limit))
+        return list(result.scalars().all()), int(total or 0)
 
     async def get_by_id(self, analysis_id: uuid.UUID) -> Analysis | None:
         # Worker path only; HTTP reads always go through the owner-scoped query.

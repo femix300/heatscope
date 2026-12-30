@@ -14,6 +14,7 @@ from app.core.errors import (
     ProviderUnavailableError,
     ValidationAppError,
 )
+from app.core.pagination import PaginationParams
 from app.geospatial.classification import HeatThresholds
 from app.integrations.weather.provider import (
     CellTemperature,
@@ -23,7 +24,7 @@ from app.integrations.weather.provider import (
     WeatherRequest,
 )
 from app.integrations.weather.synthetic import SyntheticWeatherProvider
-from app.modules.analyses.models import AnalysisStatus
+from app.modules.analyses.models import Analysis, AnalysisStage, AnalysisStatus
 from app.modules.analyses.service import (
     AnalysisConfig,
     AnalysisResult,
@@ -61,6 +62,7 @@ class Harness:
         max_retries: int = 3,
         max_concurrent: int = 3,
         default_mode: DataMode = DataMode.HYBRID,
+        thresholds: HeatThresholds | None = None,
     ) -> None:
         self.now = FIXED_NOW
         self.analyses = FakeAnalysisRepository()
@@ -82,7 +84,7 @@ class Harness:
                 max_retries=max_retries,
                 max_concurrent_per_user=max_concurrent,
                 default_mode=default_mode,
-                thresholds=HeatThresholds(30.0, 33.0, 36.0),
+                thresholds=thresholds or HeatThresholds(30.0, 33.0, 36.0),
             ),
             enqueue=self.enqueued.append,
             provider_factory=lambda mode: self.provider,  # type: ignore[arg-type,return-value]
@@ -230,6 +232,11 @@ async def test_execute_synthetic_end_to_end_and_duplicate_delivery_is_safe() -> 
     assert results.provenance["sourceResolutionMeters"] == 500
     assert results.provenance["cacheHit"] is False
     assert sum(results.statistics["bandCounts"].values()) == len(results.cells)
+    assert results.statistics["heatThresholds"] == {
+        "moderateCelsius": 30.0,
+        "highCelsius": 33.0,
+        "veryHighCelsius": 36.0,
+    }
     for cell in results.cells:
         assert cell.geometry["type"] in {"Polygon", "MultiPolygon"}
         assert cell.min_celsius <= cell.mean_celsius <= cell.max_celsius
@@ -469,6 +476,30 @@ async def test_statistics_mean_is_area_weighted() -> None:
     assert results.provenance["observationCount"] == 168
 
 
+async def test_statistics_record_the_thresholds_used_for_classification() -> None:
+    # Tuned thresholds must be persisted with the result, not re-derived
+    # from whatever is configured when the results are read back.
+    harness = Harness(thresholds=HeatThresholds(28.5, 31.25, 34.0))
+    area = await harness.add_area()
+    submitted, _ = await harness.submit(area.id)
+    await harness.service.execute(submitted.id)
+    results = await harness.service.get_results(OWNER, submitted.id)
+    assert results.statistics["heatThresholds"] == {
+        "moderateCelsius": 28.5,
+        "highCelsius": 31.25,
+        "veryHighCelsius": 34.0,
+    }
+    for cell in results.cells:
+        if cell.mean_celsius < 28.5:
+            assert cell.heat_band == "low"
+        elif cell.mean_celsius < 31.25:
+            assert cell.heat_band == "moderate"
+        elif cell.mean_celsius < 34.0:
+            assert cell.heat_band == "high"
+        else:
+            assert cell.heat_band == "very_high"
+
+
 async def test_fencing_token_blocks_transitions_from_a_stolen_attempt() -> None:
     harness = Harness()
     area = await harness.add_area()
@@ -606,3 +637,192 @@ async def test_sweeper_fails_poison_job_instead_of_resetting_forever() -> None:
     assert stored.error_code == "INTERNAL_ERROR"
     assert stored.error_message == "Analysis worker was lost repeatedly."
     assert stored.attempt_token is None
+
+
+def seed_analysis(
+    harness: Harness,
+    *,
+    analysis_id: int,
+    owner: uuid.UUID = OWNER,
+    area_id: uuid.UUID,
+    name: str,
+    status: AnalysisStatus,
+    created_at: datetime,
+) -> uuid.UUID:
+    stage = {
+        AnalysisStatus.QUEUED: AnalysisStage.QUEUED,
+        AnalysisStatus.RUNNING: AnalysisStage.FETCHING,
+        AnalysisStatus.SUCCEEDED: AnalysisStage.COMPLETED,
+        AnalysisStatus.FAILED: AnalysisStage.FAILED,
+    }[status]
+    analysis = Analysis(
+        id=uuid.UUID(int=analysis_id),
+        owner_id=owner,
+        area_id=area_id,
+        name=name,
+        status=status,
+        stage=stage,
+        data_mode=DataMode.SYNTHETIC,
+        start_date=date(2026, 12, 1),
+        end_date=date(2026, 12, 7),
+        resolution_meters=500,
+        retry_count=0,
+        queued_at=created_at,
+        created_at=created_at,
+        updated_at=created_at,
+    )
+    harness.analyses.analyses[analysis.id] = analysis
+    return analysis.id
+
+
+def seed_analysis_history(harness: Harness) -> tuple[uuid.UUID, uuid.UUID, list[uuid.UUID]]:
+    # Bravo/Alpha/Alpha with the Alphas tied on created_at, name, and
+    # status, so every sort exercises the id tie-break.
+    first_area, second_area = uuid.uuid4(), uuid.uuid4()
+    earlier = FIXED_NOW - timedelta(days=1)
+    ids = [
+        seed_analysis(
+            harness,
+            analysis_id=1,
+            area_id=first_area,
+            name="Bravo",
+            status=AnalysisStatus.SUCCEEDED,
+            created_at=FIXED_NOW,
+        ),
+        seed_analysis(
+            harness,
+            analysis_id=2,
+            area_id=first_area,
+            name="Alpha",
+            status=AnalysisStatus.QUEUED,
+            created_at=earlier,
+        ),
+        seed_analysis(
+            harness,
+            analysis_id=3,
+            area_id=second_area,
+            name="Alpha",
+            status=AnalysisStatus.QUEUED,
+            created_at=earlier,
+        ),
+    ]
+    seed_analysis(
+        harness,
+        analysis_id=99,
+        owner=OTHER,
+        area_id=first_area,
+        name="Alpha",
+        status=AnalysisStatus.QUEUED,
+        created_at=FIXED_NOW,
+    )
+    return first_area, second_area, ids
+
+
+async def test_list_analyses_only_returns_own_and_empty_history_is_empty() -> None:
+    harness = Harness()
+    seed_analysis_history(harness)
+
+    results, total = await harness.service.list_analyses(OWNER, PaginationParams(), "-createdAt")
+    assert total == 3
+    assert {result.id for result in results} == {uuid.UUID(int=n) for n in (1, 2, 3)}
+    assert all(result.data_mode == DataMode.SYNTHETIC for result in results)
+
+    empty, empty_total = await harness.service.list_analyses(
+        uuid.uuid4(), PaginationParams(), "-createdAt"
+    )
+    assert empty == []
+    assert empty_total == 0
+
+
+async def test_list_analyses_filters_by_status_and_area() -> None:
+    harness = Harness()
+    first_area, second_area, ids = seed_analysis_history(harness)
+    bravo, alpha_first, alpha_second = ids
+
+    queued, total = await harness.service.list_analyses(
+        OWNER, PaginationParams(), "createdAt", status=AnalysisStatus.QUEUED
+    )
+    assert [result.id for result in queued] == [alpha_first, alpha_second]
+    assert total == 2
+
+    in_first_area, total = await harness.service.list_analyses(
+        OWNER, PaginationParams(), "createdAt", area_id=first_area
+    )
+    assert [result.id for result in in_first_area] == [alpha_first, bravo]
+    assert total == 2
+
+    combined, total = await harness.service.list_analyses(
+        OWNER,
+        PaginationParams(),
+        "createdAt",
+        status=AnalysisStatus.QUEUED,
+        area_id=second_area,
+    )
+    assert [result.id for result in combined] == [alpha_second]
+    assert total == 1
+
+    # A filter matching nothing is an empty page, not an error; that
+    # includes an area the caller does not own.
+    unmatched, total = await harness.service.list_analyses(
+        OWNER, PaginationParams(), "-createdAt", status=AnalysisStatus.RUNNING
+    )
+    assert unmatched == []
+    assert total == 0
+    foreign, total = await harness.service.list_analyses(
+        OTHER, PaginationParams(), "-createdAt", area_id=second_area
+    )
+    assert foreign == []
+    assert total == 0
+
+
+@pytest.mark.parametrize(
+    ("sort", "expected"),
+    [
+        ("createdAt", [2, 3, 1]),
+        ("-createdAt", [1, 3, 2]),
+        ("name", [2, 3, 1]),
+        ("-name", [1, 3, 2]),
+        ("status", [2, 3, 1]),
+        ("-status", [1, 3, 2]),
+    ],
+)
+async def test_list_analyses_sorts_with_id_tiebreak(sort: str, expected: list[int]) -> None:
+    harness = Harness()
+    seed_analysis_history(harness)
+
+    results, total = await harness.service.list_analyses(OWNER, PaginationParams(), sort)
+
+    assert [result.id for result in results] == [uuid.UUID(int=n) for n in expected]
+    assert total == 3
+
+
+async def test_list_analyses_paginates_with_stable_total() -> None:
+    harness = Harness()
+    seed_analysis_history(harness)
+
+    first_page, total = await harness.service.list_analyses(
+        OWNER, PaginationParams(page=1, limit=2), "name"
+    )
+    second_page, second_total = await harness.service.list_analyses(
+        OWNER, PaginationParams(page=2, limit=2), "name"
+    )
+    beyond, beyond_total = await harness.service.list_analyses(
+        OWNER, PaginationParams(page=3, limit=2), "name"
+    )
+
+    assert [result.id for result in first_page] == [uuid.UUID(int=2), uuid.UUID(int=3)]
+    assert [result.id for result in second_page] == [uuid.UUID(int=1)]
+    assert beyond == []
+    assert total == second_total == beyond_total == 3
+
+
+@pytest.mark.parametrize("sort", ["dataMode", "created_at", ""])
+async def test_list_analyses_rejects_sort_outside_whitelist(sort: str) -> None:
+    harness = Harness()
+    seed_analysis_history(harness)
+
+    with pytest.raises(ValidationAppError) as raised:
+        await harness.service.list_analyses(OWNER, PaginationParams(), sort)
+
+    assert raised.value.details is not None
+    assert [detail.field for detail in raised.value.details] == ["sort"]

@@ -1,0 +1,86 @@
+<section class="auth-page">
+  <div class="auth-intro">
+    <a class="brand" routerLink="/login" aria-label="HeatScope">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span>HeatScope</span>
+    </a>
+    <h1>Create your HeatScope account.</h1>
+    <p>
+      Your areas and analyses are private to your account. Synthetic values are labelled wherever
+      they appear.
+    </p>
+    <ul>
+      <li>Draw study areas on a Lagos-centred map</li>
+      <li>Run real, synthetic, or hybrid analyses</li>
+      <li>Inspect statistics, heatmaps, and provenance</li>
+    </ul>
+  </div>
+
+  <div class="card auth-card">
+    <h2>Create account</h2>
+    <p class="muted">Registration does not sign you in. You will log in next.</p>
+
+    @if (formError(); as message) {
+      <p class="alert alert-error" role="alert">{{ message }}</p>
+    }
+
+    <form [formGroup]="form" (ngSubmit)="submit()" novalidate>
+      <div class="field">
+        <label for="register-display-name"
+          >Display name <span class="muted">(optional)</span></label
+        >
+        <input
+          id="register-display-name"
+          type="text"
+          autocomplete="name"
+          maxlength="120"
+          formControlName="displayName"
+          [attr.aria-invalid]="errorFor('displayName') ? 'true' : null"
+          [attr.aria-describedby]="errorFor('displayName') ? 'register-display-name-error' : null"
+        />
+        @if (errorFor('displayName'); as message) {
+          <span id="register-display-name-error" class="field-error">{{ message }}</span>
+        }
+      </div>
+
+      <div class="field">
+        <label for="register-email">Email</label>
+        <input
+          id="register-email"
+          type="email"
+          autocomplete="email"
+          formControlName="email"
+          [attr.aria-invalid]="errorFor('email') ? 'true' : null"
+          [attr.aria-describedby]="errorFor('email') ? 'register-email-error' : null"
+        />
+        @if (errorFor('email'); as message) {
+          <span id="register-email-error" class="field-error">{{ message }}</span>
+        }
+      </div>
+
+      <div class="field">
+        <label for="register-password">Password</label>
+        <input
+          id="register-password"
+          type="password"
+          autocomplete="new-password"
+          formControlName="password"
+          aria-describedby="register-password-hint"
+          [attr.aria-invalid]="errorFor('password') ? 'true' : null"
+        />
+        <span id="register-password-hint" class="hint">
+          At least 12 characters and not a common password.
+        </span>
+        @if (errorFor('password'); as message) {
+          <span class="field-error">{{ message }}</span>
+        }
+      </div>
+
+      <button type="submit" class="button auth-submit" [disabled]="submitting()">
+        {{ submitting() ? 'Creating account...' : 'Create account' }}
+      </button>
+    </form>
+
+    <p class="auth-switch">Already registered? <a routerLink="/login">Log in</a></p>
+  </div>
+</section>

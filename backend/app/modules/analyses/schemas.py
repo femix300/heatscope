@@ -2,12 +2,14 @@ import uuid
 from datetime import date
 from typing import Annotated, Any, Literal
 
-from pydantic import ConfigDict, Field, StrictInt, field_validator
+from pydantic import ConfigDict, Field, StrictInt, field_validator, model_validator
 
 from app.core.schemas import CamelModel, RequestModel, UtcDatetime
 from app.geospatial.classification import HeatBand
 from app.integrations.weather.provider import DataMode
 from app.modules.analyses.models import AnalysisStage, AnalysisStatus
+
+AnalysisSort = Literal["createdAt", "-createdAt", "name", "-name", "status", "-status"]
 
 _NAME_EXAMPLE = "Ikeja heat check, December 2026"
 
@@ -161,6 +163,46 @@ class BandCounts(CamelModel):
     ]
 
 
+class HeatThresholds(CamelModel):
+    """Band edges in force when an analysis was classified.
+
+    Recorded with the statistics so results stay truthful if the configured
+    thresholds are tuned later. Edges are inclusive at the bottom: a cell
+    mean equal to moderate_celsius is moderate, not low.
+    """
+
+    moderate_celsius: Annotated[
+        float,
+        Field(
+            description="Cell means at or above this are at least moderate; below it, low.",
+            examples=[30.0],
+            allow_inf_nan=False,
+        ),
+    ]
+    high_celsius: Annotated[
+        float,
+        Field(
+            description="Cell means at or above this are at least high.",
+            examples=[33.0],
+            allow_inf_nan=False,
+        ),
+    ]
+    very_high_celsius: Annotated[
+        float,
+        Field(
+            description="Cell means at or above this are very high.",
+            examples=[36.0],
+            allow_inf_nan=False,
+        ),
+    ]
+
+    @model_validator(mode="after")
+    def thresholds_increase(self) -> "HeatThresholds":
+        if not self.moderate_celsius < self.high_celsius < self.very_high_celsius:
+            raise ValueError("heat thresholds must increase: moderate < high < very high")
+        return self
+
+
 class AnalysisStatistics(CamelModel):
     mean_celsius: Annotated[float, Field(description="Area-weighted mean of cell means, Celsius.")]
     min_celsius: Annotated[
@@ -187,6 +229,18 @@ class AnalysisStatistics(CamelModel):
     band_counts: Annotated[
         BandCounts,
         Field(description="Cells per heat band, by count rather than area share."),
+    ]
+    heat_thresholds: Annotated[
+        HeatThresholds | None,
+        Field(
+            default=None,
+            description=(
+                "Heat-band thresholds in force when this analysis was "
+                "classified. Null only on analyses completed before "
+                "thresholds were recorded; clients must not assume the "
+                "current configured defaults for those."
+            ),
+        ),
     ]
 
 

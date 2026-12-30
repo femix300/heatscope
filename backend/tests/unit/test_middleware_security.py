@@ -513,3 +513,20 @@ async def test_analysis_submit_bucket_is_per_user_and_specific(settings: Setting
             headers={"Authorization": f"Bearer {other_token}"},
         )
         assert other.status_code == 200
+
+
+async def test_cors_preflight_allows_the_request_id_header(settings: Settings) -> None:
+    app = create_real_app(settings=settings, readiness_checks={})
+    async with client_for(app) as client:
+        response = await client.options(
+            "/api/v1/areas",
+            headers={
+                "Origin": "http://localhost:4200",
+                "Access-Control-Request-Method": "GET",
+                "Access-Control-Request-Headers": "authorization,x-request-id",
+            },
+        )
+    assert response.status_code == 200
+    allowed = response.headers["access-control-allow-headers"].lower()
+    assert "authorization" in allowed
+    assert "x-request-id" in allowed

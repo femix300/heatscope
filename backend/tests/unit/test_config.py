@@ -16,6 +16,26 @@ def make_settings(**overrides: object) -> Settings:
     return Settings(_env_file=None, **{**BASE_VALUES, **overrides})  # type: ignore[arg-type]
 
 
+@pytest.mark.parametrize(
+    "database_url",
+    [
+        "postgres://heatscope:secret@db.example.com:5432/heatscope",
+        "postgresql://heatscope:secret@db.example.com:5432/heatscope",
+        "postgresql+asyncpg://heatscope:secret@db.example.com:5432/heatscope",
+    ],
+)
+def test_managed_postgres_urls_are_normalised_to_asyncpg(database_url: str) -> None:
+    settings = make_settings(database_url=database_url)
+    assert settings.database_url == (
+        "postgresql+asyncpg://heatscope:secret@db.example.com:5432/heatscope"
+    )
+
+
+def test_non_postgres_database_url_is_rejected() -> None:
+    with pytest.raises(ValidationError, match="database URLs"):
+        make_settings(database_url="mysql://heatscope:secret@localhost/heatscope")
+
+
 def test_celery_urls_default_to_redis_url() -> None:
     settings = make_settings()
     assert settings.effective_celery_broker_url == settings.redis_url

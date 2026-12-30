@@ -1,0 +1,3475 @@
+{
+  "components": {
+    "schemas": {
+      "AnalysisCreate": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "areaId": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
+            "dataMode": "hybrid",
+            "endDate": "2026-11-07",
+            "name": "Ikeja heat check, December 2026",
+            "resolutionMeters": 500,
+            "startDate": "2026-11-01"
+          }
+        ],
+        "properties": {
+          "areaId": {
+            "description": "An area owned by the caller; another user's area returns 404.",
+            "examples": [
+              "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d"
+            ],
+            "format": "uuid",
+            "title": "Areaid",
+            "type": "string"
+          },
+          "dataMode": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DataMode"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "real is archive data only, synthetic is generated and labelled, hybrid is the real baseline plus labelled synthetic spatial variation. Omitted uses the configured provider.",
+            "examples": [
+              "hybrid"
+            ]
+          },
+          "endDate": {
+            "description": "Last day of the analysis range, UTC, inclusive. Real and hybrid modes reject end dates inside the archive lag.",
+            "examples": [
+              "2026-11-07"
+            ],
+            "format": "date",
+            "title": "Enddate",
+            "type": "string"
+          },
+          "name": {
+            "description": "Trimmed; must not be blank or contain control characters.",
+            "examples": [
+              "Ikeja heat check, December 2026"
+            ],
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "resolutionMeters": {
+            "description": "Grid cell size in metres. A whole number; strings and floats are rejected.",
+            "examples": [
+              500
+            ],
+            "maximum": 1000.0,
+            "minimum": 100.0,
+            "title": "Resolutionmeters",
+            "type": "integer"
+          },
+          "startDate": {
+            "description": "First day of the analysis range, UTC. Not before 1940-01-01.",
+            "examples": [
+              "2026-11-01"
+            ],
+            "format": "date",
+            "title": "Startdate",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "areaId",
+          "startDate",
+          "endDate",
+          "resolutionMeters"
+        ],
+        "title": "AnalysisCreate",
+        "type": "object"
+      },
+      "AnalysisProvenance": {
+        "additionalProperties": false,
+        "properties": {
+          "attribution": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attribution"
+          },
+          "cacheHit": {
+            "description": "True when the real baseline came from the Redis cache.",
+            "title": "Cachehit",
+            "type": "boolean"
+          },
+          "containsSynthetic": {
+            "description": "True when any part of the result is generated, never hidden.",
+            "title": "Containssynthetic",
+            "type": "boolean"
+          },
+          "dataMode": {
+            "$ref": "#/components/schemas/DataMode"
+          },
+          "dataset": {
+            "examples": [
+              "Open-Meteo Historical Weather API (ERA5) + heatscope-synthetic-v1"
+            ],
+            "title": "Dataset",
+            "type": "string"
+          },
+          "endDate": {
+            "format": "date",
+            "title": "Enddate",
+            "type": "string"
+          },
+          "observationCount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Hourly observations summarised per cell. Null only on analyses completed before this field was recorded.",
+            "examples": [
+              168
+            ],
+            "title": "Observationcount"
+          },
+          "provider": {
+            "examples": [
+              "hybrid"
+            ],
+            "title": "Provider",
+            "type": "string"
+          },
+          "retrievedAt": {
+            "title": "Retrievedat",
+            "type": "string"
+          },
+          "sourceResolutionMeters": {
+            "description": "Resolution of the underlying source: the archive grid for real/hybrid, the analysis resolution for synthetic.",
+            "examples": [
+              25000
+            ],
+            "title": "Sourceresolutionmeters",
+            "type": "integer"
+          },
+          "startDate": {
+            "format": "date",
+            "title": "Startdate",
+            "type": "string"
+          },
+          "syntheticSeed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Syntheticseed"
+          },
+          "syntheticVersion": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Syntheticversion"
+          }
+        },
+        "required": [
+          "provider",
+          "dataMode",
+          "dataset",
+          "retrievedAt",
+          "startDate",
+          "endDate",
+          "containsSynthetic",
+          "sourceResolutionMeters",
+          "syntheticSeed",
+          "syntheticVersion",
+          "attribution",
+          "cacheHit"
+        ],
+        "title": "AnalysisProvenance",
+        "type": "object"
+      },
+      "AnalysisResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "areaId": {
+            "examples": [
+              "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d"
+            ],
+            "format": "uuid",
+            "title": "Areaid",
+            "type": "string"
+          },
+          "completedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the analysis reached a terminal state; null until then.",
+            "title": "Completedat"
+          },
+          "createdAt": {
+            "examples": [
+              "2026-12-28T06:31:00Z"
+            ],
+            "title": "Createdat",
+            "type": "string"
+          },
+          "dataMode": {
+            "$ref": "#/components/schemas/DataMode"
+          },
+          "endDate": {
+            "examples": [
+              "2026-11-07"
+            ],
+            "format": "date",
+            "title": "Enddate",
+            "type": "string"
+          },
+          "errorCode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Catalogue error code when failed or awaiting retry, else null.",
+            "title": "Errorcode"
+          },
+          "errorMessage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Safe to display; else null.",
+            "title": "Errormessage"
+          },
+          "id": {
+            "examples": [
+              "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+            ],
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "examples": [
+              "Ikeja heat check, December 2026"
+            ],
+            "title": "Name",
+            "type": "string"
+          },
+          "resolutionMeters": {
+            "examples": [
+              500
+            ],
+            "title": "Resolutionmeters",
+            "type": "integer"
+          },
+          "retryCount": {
+            "description": "Automatic retries already used for transient failures.",
+            "title": "Retrycount",
+            "type": "integer"
+          },
+          "stage": {
+            "$ref": "#/components/schemas/AnalysisStage",
+            "description": "Pipeline stage: queued, gridding, fetching, classifying, persisting, completed, or failed. A stage name, not a percentage."
+          },
+          "startDate": {
+            "examples": [
+              "2026-11-01"
+            ],
+            "format": "date",
+            "title": "Startdate",
+            "type": "string"
+          },
+          "startedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Start of the most recent attempt. Null until first claimed and while queued awaiting a retry.",
+            "title": "Startedat"
+          },
+          "status": {
+            "$ref": "#/components/schemas/AnalysisStatus",
+            "description": "queued, running, succeeded, or failed. Terminal states never change."
+          },
+          "updatedAt": {
+            "examples": [
+              "2026-12-28T06:31:00Z"
+            ],
+            "title": "Updatedat",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "areaId",
+          "status",
+          "stage",
+          "dataMode",
+          "startDate",
+          "endDate",
+          "resolutionMeters",
+          "retryCount",
+          "errorCode",
+          "errorMessage",
+          "createdAt",
+          "updatedAt",
+          "startedAt",
+          "completedAt"
+        ],
+        "title": "AnalysisResponse",
+        "type": "object"
+      },
+      "AnalysisResultsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "analysisId": {
+            "format": "uuid",
+            "title": "Analysisid",
+            "type": "string"
+          },
+          "dataMode": {
+            "$ref": "#/components/schemas/DataMode"
+          },
+          "heatmap": {
+            "$ref": "#/components/schemas/HeatmapFeatureCollection"
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/AnalysisProvenance"
+          },
+          "statistics": {
+            "$ref": "#/components/schemas/AnalysisStatistics"
+          },
+          "status": {
+            "$ref": "#/components/schemas/AnalysisStatus"
+          }
+        },
+        "required": [
+          "analysisId",
+          "status",
+          "dataMode",
+          "statistics",
+          "provenance",
+          "heatmap"
+        ],
+        "title": "AnalysisResultsResponse",
+        "type": "object"
+      },
+      "AnalysisStage": {
+        "enum": [
+          "queued",
+          "gridding",
+          "fetching",
+          "classifying",
+          "persisting",
+          "completed",
+          "failed"
+        ],
+        "title": "AnalysisStage",
+        "type": "string"
+      },
+      "AnalysisStatistics": {
+        "additionalProperties": false,
+        "properties": {
+          "bandCounts": {
+            "$ref": "#/components/schemas/BandCounts",
+            "description": "Cells per heat band, by count rather than area share."
+          },
+          "cellCount": {
+            "title": "Cellcount",
+            "type": "integer"
+          },
+          "heatThresholds": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HeatThresholds"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Heat-band thresholds in force when this analysis was classified. Null only on analyses completed before thresholds were recorded; clients must not assume the current configured defaults for those."
+          },
+          "maxCelsius": {
+            "description": "Maximum of the per-cell maxima, Celsius. Synthetic and hybrid cells include the labelled synthetic offset, so this is not necessarily a directly observed hourly value.",
+            "title": "Maxcelsius",
+            "type": "number"
+          },
+          "meanCelsius": {
+            "description": "Area-weighted mean of cell means, Celsius.",
+            "title": "Meancelsius",
+            "type": "number"
+          },
+          "minCelsius": {
+            "description": "Minimum of the per-cell minima, Celsius. Synthetic and hybrid cells include the labelled synthetic offset, so this is not necessarily a directly observed hourly value.",
+            "title": "Mincelsius",
+            "type": "number"
+          }
+        },
+        "required": [
+          "meanCelsius",
+          "minCelsius",
+          "maxCelsius",
+          "cellCount",
+          "bandCounts"
+        ],
+        "title": "AnalysisStatistics",
+        "type": "object"
+      },
+      "AnalysisStatus": {
+        "enum": [
+          "queued",
+          "running",
+          "succeeded",
+          "failed"
+        ],
+        "title": "AnalysisStatus",
+        "type": "string"
+      },
+      "AreaCreate": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "geometry": {
+              "coordinates": [
+                [
+                  [
+                    3.385,
+                    6.445
+                  ],
+                  [
+                    3.395,
+                    6.445
+                  ],
+                  [
+                    3.395,
+                    6.455
+                  ],
+                  [
+                    3.385,
+                    6.455
+                  ],
+                  [
+                    3.385,
+                    6.445
+                  ]
+                ]
+              ],
+              "type": "Polygon"
+            },
+            "name": "Ikeja study area"
+          }
+        ],
+        "properties": {
+          "geometry": {
+            "additionalProperties": false,
+            "description": "GeoJSON Polygon, longitude first. The only geometry type accepted.",
+            "examples": [
+              {
+                "coordinates": [
+                  [
+                    [
+                      3.385,
+                      6.445
+                    ],
+                    [
+                      3.395,
+                      6.445
+                    ],
+                    [
+                      3.395,
+                      6.455
+                    ],
+                    [
+                      3.385,
+                      6.455
+                    ],
+                    [
+                      3.385,
+                      6.445
+                    ]
+                  ]
+                ],
+                "type": "Polygon"
+              }
+            ],
+            "properties": {
+              "coordinates": {
+                "description": "List of linear rings; the first is the shell, the rest are holes. Each ring has at least four positions and is closed: the first and last positions match. Ring orientation is normalised in responses.",
+                "examples": [
+                  [
+                    [
+                      [
+                        3.385,
+                        6.445
+                      ],
+                      [
+                        3.395,
+                        6.445
+                      ],
+                      [
+                        3.395,
+                        6.455
+                      ],
+                      [
+                        3.385,
+                        6.455
+                      ],
+                      [
+                        3.385,
+                        6.445
+                      ]
+                    ]
+                  ]
+                ],
+                "items": {
+                  "items": {
+                    "description": "[longitude, latitude] in degrees, EPSG:4326.",
+                    "examples": [
+                      [
+                        3.385,
+                        6.445
+                      ]
+                    ],
+                    "items": {
+                      "type": "number"
+                    },
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "type": "array"
+                  },
+                  "type": "array"
+                },
+                "title": "Coordinates",
+                "type": "array"
+              },
+              "type": {
+                "const": "Polygon",
+                "description": "GeoJSON geometry type.",
+                "title": "Type",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "coordinates"
+            ],
+            "title": "PolygonGeometry",
+            "type": "object"
+          },
+          "name": {
+            "description": "Trimmed; must not be blank or contain control characters.",
+            "examples": [
+              "Ikeja study area"
+            ],
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "geometry"
+        ],
+        "title": "AreaCreate",
+        "type": "object"
+      },
+      "AreaDeleteResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "message": {
+            "description": "Confirmation the area was deleted.",
+            "examples": [
+              "Area deleted successfully."
+            ],
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "title": "AreaDeleteResponse",
+        "type": "object"
+      },
+      "AreaResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "areaKm2": {
+            "description": "Geodesic area in square kilometres.",
+            "examples": [
+              1.2345
+            ],
+            "title": "Areakm2",
+            "type": "number"
+          },
+          "createdAt": {
+            "examples": [
+              "2026-12-24T18:30:00Z"
+            ],
+            "title": "Createdat",
+            "type": "string"
+          },
+          "geometry": {
+            "$ref": "#/components/schemas/PolygonGeometry"
+          },
+          "id": {
+            "examples": [
+              "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d"
+            ],
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "examples": [
+              "Ikeja study area"
+            ],
+            "title": "Name",
+            "type": "string"
+          },
+          "updatedAt": {
+            "examples": [
+              "2026-12-24T18:30:00Z"
+            ],
+            "title": "Updatedat",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "geometry",
+          "areaKm2",
+          "createdAt",
+          "updatedAt"
+        ],
+        "title": "AreaResponse",
+        "type": "object"
+      },
+      "AreaUpdate": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "name": "Ikeja study area, expanded"
+          }
+        ],
+        "properties": {
+          "geometry": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "description": "GeoJSON Polygon, longitude first. The only geometry type accepted.",
+                "examples": [
+                  {
+                    "coordinates": [
+                      [
+                        [
+                          3.385,
+                          6.445
+                        ],
+                        [
+                          3.395,
+                          6.445
+                        ],
+                        [
+                          3.395,
+                          6.455
+                        ],
+                        [
+                          3.385,
+                          6.455
+                        ],
+                        [
+                          3.385,
+                          6.445
+                        ]
+                      ]
+                    ],
+                    "type": "Polygon"
+                  }
+                ],
+                "properties": {
+                  "coordinates": {
+                    "description": "List of linear rings; the first is the shell, the rest are holes. Each ring has at least four positions and is closed: the first and last positions match. Ring orientation is normalised in responses.",
+                    "examples": [
+                      [
+                        [
+                          [
+                            3.385,
+                            6.445
+                          ],
+                          [
+                            3.395,
+                            6.445
+                          ],
+                          [
+                            3.395,
+                            6.455
+                          ],
+                          [
+                            3.385,
+                            6.455
+                          ],
+                          [
+                            3.385,
+                            6.445
+                          ]
+                        ]
+                      ]
+                    ],
+                    "items": {
+                      "items": {
+                        "description": "[longitude, latitude] in degrees, EPSG:4326.",
+                        "examples": [
+                          [
+                            3.385,
+                            6.445
+                          ]
+                        ],
+                        "items": {
+                          "type": "number"
+                        },
+                        "maxItems": 2,
+                        "minItems": 2,
+                        "type": "array"
+                      },
+                      "type": "array"
+                    },
+                    "title": "Coordinates",
+                    "type": "array"
+                  },
+                  "type": {
+                    "const": "Polygon",
+                    "description": "GeoJSON geometry type.",
+                    "title": "Type",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "coordinates"
+                ],
+                "title": "PolygonGeometry",
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Geometry"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "description": "Trimmed; must not be blank or contain control characters.",
+                "examples": [
+                  "Ikeja study area, expanded"
+                ],
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "title": "AreaUpdate",
+        "type": "object"
+      },
+      "AuthResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "accessToken": {
+            "description": "JWT sent as Authorization: Bearer <token>. Held in memory only.",
+            "examples": [
+              "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.example"
+            ],
+            "title": "Accesstoken",
+            "type": "string"
+          },
+          "expiresInSeconds": {
+            "description": "Access token lifetime in seconds.",
+            "examples": [
+              900
+            ],
+            "title": "Expiresinseconds",
+            "type": "integer"
+          },
+          "tokenType": {
+            "default": "bearer",
+            "examples": [
+              "bearer"
+            ],
+            "title": "Tokentype",
+            "type": "string"
+          },
+          "user": {
+            "$ref": "#/components/schemas/UserResponse"
+          }
+        },
+        "required": [
+          "accessToken",
+          "expiresInSeconds",
+          "user"
+        ],
+        "title": "AuthResponse",
+        "type": "object"
+      },
+      "BandCounts": {
+        "additionalProperties": false,
+        "properties": {
+          "high": {
+            "description": "Number of cells in the high band, not an area share.",
+            "title": "High",
+            "type": "integer"
+          },
+          "low": {
+            "description": "Number of cells in the low band, not an area share.",
+            "title": "Low",
+            "type": "integer"
+          },
+          "moderate": {
+            "description": "Number of cells in the moderate band, not an area share.",
+            "title": "Moderate",
+            "type": "integer"
+          },
+          "veryHigh": {
+            "description": "Number of cells in the very_high band, not an area share.",
+            "title": "Veryhigh",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "low",
+          "moderate",
+          "high",
+          "veryHigh"
+        ],
+        "title": "BandCounts",
+        "type": "object"
+      },
+      "CellFeature": {
+        "additionalProperties": false,
+        "properties": {
+          "geometry": {
+            "$ref": "#/components/schemas/CellGeometry"
+          },
+          "properties": {
+            "$ref": "#/components/schemas/CellProperties"
+          },
+          "type": {
+            "const": "Feature",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "geometry",
+          "properties"
+        ],
+        "title": "CellFeature",
+        "type": "object"
+      },
+      "CellGeometry": {
+        "additionalProperties": false,
+        "properties": {
+          "coordinates": {
+            "items": {},
+            "title": "Coordinates",
+            "type": "array"
+          },
+          "type": {
+            "enum": [
+              "Polygon",
+              "MultiPolygon"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "coordinates"
+        ],
+        "title": "CellGeometry",
+        "type": "object"
+      },
+      "CellProperties": {
+        "additionalProperties": false,
+        "properties": {
+          "areaKm2": {
+            "title": "Areakm2",
+            "type": "number"
+          },
+          "cellIndex": {
+            "title": "Cellindex",
+            "type": "integer"
+          },
+          "centerLatitude": {
+            "title": "Centerlatitude",
+            "type": "number"
+          },
+          "centerLongitude": {
+            "title": "Centerlongitude",
+            "type": "number"
+          },
+          "column": {
+            "description": "Absolute UTM grid column.",
+            "title": "Column",
+            "type": "integer"
+          },
+          "containsSynthetic": {
+            "title": "Containssynthetic",
+            "type": "boolean"
+          },
+          "heatBand": {
+            "$ref": "#/components/schemas/HeatBand"
+          },
+          "maxCelsius": {
+            "title": "Maxcelsius",
+            "type": "number"
+          },
+          "meanCelsius": {
+            "title": "Meancelsius",
+            "type": "number"
+          },
+          "minCelsius": {
+            "title": "Mincelsius",
+            "type": "number"
+          },
+          "row": {
+            "description": "Absolute UTM grid row, increasing northward.",
+            "title": "Row",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cellIndex",
+          "row",
+          "column",
+          "centerLongitude",
+          "centerLatitude",
+          "meanCelsius",
+          "minCelsius",
+          "maxCelsius",
+          "heatBand",
+          "containsSynthetic",
+          "areaKm2"
+        ],
+        "title": "CellProperties",
+        "type": "object"
+      },
+      "DataMode": {
+        "enum": [
+          "real",
+          "synthetic",
+          "hybrid"
+        ],
+        "title": "DataMode",
+        "type": "string"
+      },
+      "EnvelopeMeta": {
+        "additionalProperties": false,
+        "properties": {
+          "pagination": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PaginationMetaModel"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Present on list responses only."
+          },
+          "requestId": {
+            "description": "Matches the X-Request-Id response header and the server logs.",
+            "examples": [
+              "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+            ],
+            "title": "Requestid",
+            "type": "string"
+          },
+          "timestamp": {
+            "description": "When the response was produced, ISO 8601 UTC.",
+            "examples": [
+              "2026-12-24T18:31:00Z"
+            ],
+            "title": "Timestamp",
+            "type": "string"
+          }
+        },
+        "required": [
+          "requestId",
+          "timestamp"
+        ],
+        "title": "EnvelopeMeta",
+        "type": "object"
+      },
+      "Envelope_AnalysisResponse_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/AnalysisResponse"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/EnvelopeMeta"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[AnalysisResponse]",
+        "type": "object"
+      },
+      "Envelope_AnalysisResultsResponse_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/AnalysisResultsResponse"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/EnvelopeMeta"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[AnalysisResultsResponse]",
+        "type": "object"
+      },
+      "Envelope_AreaDeleteResponse_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/AreaDeleteResponse"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/EnvelopeMeta"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[AreaDeleteResponse]",
+        "type": "object"
+      },
+      "Envelope_AreaResponse_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/AreaResponse"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/EnvelopeMeta"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[AreaResponse]",
+        "type": "object"
+      },
+      "Envelope_AuthResponse_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/AuthResponse"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/EnvelopeMeta"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[AuthResponse]",
+        "type": "object"
+      },
+      "Envelope_LogoutResponse_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/LogoutResponse"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/EnvelopeMeta"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[LogoutResponse]",
+        "type": "object"
+      },
+      "Envelope_UserResponse_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/UserResponse"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/EnvelopeMeta"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[UserResponse]",
+        "type": "object"
+      },
+      "Envelope_list_AnalysisResponse__": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/AnalysisResponse"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/EnvelopeMeta"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[list[AnalysisResponse]]",
+        "type": "object"
+      },
+      "Envelope_list_AreaResponse__": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/AreaResponse"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/EnvelopeMeta"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[list[AreaResponse]]",
+        "type": "object"
+      },
+      "ErrorBody": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode",
+            "description": "Stable machine-readable code; branch on this, not the message."
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ErrorDetailModel"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Field-level detail; omitted when there is none.",
+            "title": "Details"
+          },
+          "message": {
+            "description": "Human-readable and safe to display; wording may change.",
+            "examples": [
+              "The requested resource was not found."
+            ],
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "ErrorBody",
+        "type": "object"
+      },
+      "ErrorCode": {
+        "enum": [
+          "VALIDATION_ERROR",
+          "INVALID_GEOMETRY",
+          "INVALID_DATE_RANGE",
+          "UNAUTHORIZED",
+          "INVALID_CREDENTIALS",
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "METHOD_NOT_ALLOWED",
+          "CONFLICT",
+          "IDEMPOTENCY_CONFLICT",
+          "INVALID_STATE",
+          "LIMIT_EXCEEDED",
+          "PAYLOAD_TOO_LARGE",
+          "UNSUPPORTED_MEDIA_TYPE",
+          "RATE_LIMITED",
+          "PROVIDER_UNAVAILABLE",
+          "INTERNAL_ERROR"
+        ],
+        "title": "ErrorCode",
+        "type": "string"
+      },
+      "ErrorDetailModel": {
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "description": "JSON field name the client sent, or body for the whole body.",
+            "examples": [
+              "geometry"
+            ],
+            "title": "Field",
+            "type": "string"
+          },
+          "issue": {
+            "description": "What is wrong with the field.",
+            "examples": [
+              "Must be a string."
+            ],
+            "title": "Issue",
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "issue"
+        ],
+        "title": "ErrorDetailModel",
+        "type": "object"
+      },
+      "ErrorEnvelope": {
+        "additionalProperties": false,
+        "description": "Error envelope returned by every business endpoint on failure.",
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/ErrorBody"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/EnvelopeMeta"
+          },
+          "success": {
+            "const": false,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "error",
+          "meta"
+        ],
+        "title": "ErrorEnvelope",
+        "type": "object"
+      },
+      "HeatBand": {
+        "enum": [
+          "low",
+          "moderate",
+          "high",
+          "very_high"
+        ],
+        "title": "HeatBand",
+        "type": "string"
+      },
+      "HeatThresholds": {
+        "additionalProperties": false,
+        "description": "Band edges in force when an analysis was classified.\n\nRecorded with the statistics so results stay truthful if the configured\nthresholds are tuned later. Edges are inclusive at the bottom: a cell\nmean equal to moderate_celsius is moderate, not low.",
+        "properties": {
+          "highCelsius": {
+            "description": "Cell means at or above this are at least high.",
+            "examples": [
+              33.0
+            ],
+            "title": "Highcelsius",
+            "type": "number"
+          },
+          "moderateCelsius": {
+            "description": "Cell means at or above this are at least moderate; below it, low.",
+            "examples": [
+              30.0
+            ],
+            "title": "Moderatecelsius",
+            "type": "number"
+          },
+          "veryHighCelsius": {
+            "description": "Cell means at or above this are very high.",
+            "examples": [
+              36.0
+            ],
+            "title": "Veryhighcelsius",
+            "type": "number"
+          }
+        },
+        "required": [
+          "moderateCelsius",
+          "highCelsius",
+          "veryHighCelsius"
+        ],
+        "title": "HeatThresholds",
+        "type": "object"
+      },
+      "HeatmapFeatureCollection": {
+        "additionalProperties": false,
+        "properties": {
+          "features": {
+            "items": {
+              "$ref": "#/components/schemas/CellFeature"
+            },
+            "title": "Features",
+            "type": "array"
+          },
+          "type": {
+            "const": "FeatureCollection",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "features"
+        ],
+        "title": "HeatmapFeatureCollection",
+        "type": "object"
+      },
+      "LoginRequest": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "email": "ada@example.com",
+            "password": "correct horse battery staple"
+          }
+        ],
+        "properties": {
+          "email": {
+            "description": "Normalised to lowercase before lookup.",
+            "format": "email",
+            "title": "Email",
+            "type": "string"
+          },
+          "password": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "password"
+        ],
+        "title": "LoginRequest",
+        "type": "object"
+      },
+      "LogoutResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "message": {
+            "description": "Confirmation the session was revoked and the cookie cleared.",
+            "examples": [
+              "Logged out successfully."
+            ],
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "title": "LogoutResponse",
+        "type": "object"
+      },
+      "PaginationMetaModel": {
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "description": "Maximum items per page.",
+            "examples": [
+              20
+            ],
+            "title": "Limit",
+            "type": "integer"
+          },
+          "page": {
+            "description": "Current page, starting at 1.",
+            "examples": [
+              1
+            ],
+            "title": "Page",
+            "type": "integer"
+          },
+          "total": {
+            "description": "Total matching items.",
+            "examples": [
+              2
+            ],
+            "title": "Total",
+            "type": "integer"
+          },
+          "totalPages": {
+            "description": "Total pages at this limit; 0 when empty.",
+            "examples": [
+              1
+            ],
+            "title": "Totalpages",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "page",
+          "limit",
+          "total",
+          "totalPages"
+        ],
+        "title": "PaginationMetaModel",
+        "type": "object"
+      },
+      "PolygonGeometry": {
+        "additionalProperties": false,
+        "description": "GeoJSON Polygon, longitude first. The only geometry type accepted.",
+        "examples": [
+          {
+            "coordinates": [
+              [
+                [
+                  3.385,
+                  6.445
+                ],
+                [
+                  3.395,
+                  6.445
+                ],
+                [
+                  3.395,
+                  6.455
+                ],
+                [
+                  3.385,
+                  6.455
+                ],
+                [
+                  3.385,
+                  6.445
+                ]
+              ]
+            ],
+            "type": "Polygon"
+          }
+        ],
+        "properties": {
+          "coordinates": {
+            "description": "List of linear rings; the first is the shell, the rest are holes. Each ring has at least four positions and is closed: the first and last positions match. Ring orientation is normalised in responses.",
+            "examples": [
+              [
+                [
+                  [
+                    3.385,
+                    6.445
+                  ],
+                  [
+                    3.395,
+                    6.445
+                  ],
+                  [
+                    3.395,
+                    6.455
+                  ],
+                  [
+                    3.385,
+                    6.455
+                  ],
+                  [
+                    3.385,
+                    6.445
+                  ]
+                ]
+              ]
+            ],
+            "items": {
+              "items": {
+                "description": "[longitude, latitude] in degrees, EPSG:4326.",
+                "examples": [
+                  [
+                    3.385,
+                    6.445
+                  ]
+                ],
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 2,
+                "minItems": 2,
+                "type": "array"
+              },
+              "type": "array"
+            },
+            "title": "Coordinates",
+            "type": "array"
+          },
+          "type": {
+            "const": "Polygon",
+            "description": "GeoJSON geometry type.",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "coordinates"
+        ],
+        "title": "PolygonGeometry",
+        "type": "object"
+      },
+      "RegisterRequest": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "displayName": "Ada Lovelace",
+            "email": "ada@example.com",
+            "password": "correct horse battery staple"
+          }
+        ],
+        "properties": {
+          "displayName": {
+            "anyOf": [
+              {
+                "description": "Trimmed; must not be blank.",
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Displayname"
+          },
+          "email": {
+            "description": "Normalised to lowercase for storage and lookup.",
+            "format": "email",
+            "title": "Email",
+            "type": "string"
+          },
+          "password": {
+            "description": "At least 12 characters and not a common password.",
+            "maxLength": 128,
+            "minLength": 12,
+            "title": "Password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "password"
+        ],
+        "title": "RegisterRequest",
+        "type": "object"
+      },
+      "UserResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": {
+            "examples": [
+              "2026-12-24T18:30:00Z"
+            ],
+            "title": "Createdat",
+            "type": "string"
+          },
+          "displayName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "examples": [
+              "Ada Lovelace"
+            ],
+            "title": "Displayname"
+          },
+          "email": {
+            "examples": [
+              "ada@example.com"
+            ],
+            "title": "Email",
+            "type": "string"
+          },
+          "id": {
+            "examples": [
+              "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d"
+            ],
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "role": {
+            "description": "user or admin; tolerate unknown future values.",
+            "examples": [
+              "user"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "updatedAt": {
+            "examples": [
+              "2026-12-24T18:30:00Z"
+            ],
+            "title": "Updatedat",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "displayName",
+          "role",
+          "createdAt",
+          "updatedAt"
+        ],
+        "title": "UserResponse",
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "BearerAuth": {
+        "bearerFormat": "JWT",
+        "description": "Access token from login or refresh, sent as Authorization: Bearer <token>.",
+        "scheme": "bearer",
+        "type": "http"
+      }
+    }
+  },
+  "info": {
+    "description": "Urban heat intelligence API. Business endpoints return one envelope: success with data and meta, or success false with a catalogue error code and meta. Validation failures are 400 VALIDATION_ERROR with field details, never 422.",
+    "title": "heatscope",
+    "version": "1.0.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/v1/analyses": {
+      "get": {
+        "description": "Only the caller's analyses, newest first by default. Filter by status or areaId; a filter that matches nothing, including an areaId belonging to another user, is a 200 with an empty data array and pagination metadata, not a 404. Sort by createdAt, name, or status, with a leading - for descending; ties break on id so paging cannot repeat or skip rows.",
+        "operationId": "list_analyses_api_v1_analyses_get",
+        "parameters": [
+          {
+            "description": "Sort field; a leading - means descending.",
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "default": "-createdAt",
+              "description": "Sort field; a leading - means descending.",
+              "enum": [
+                "createdAt",
+                "-createdAt",
+                "name",
+                "-name",
+                "status",
+                "-status"
+              ],
+              "examples": [
+                "-createdAt"
+              ],
+              "title": "Sort",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only analyses in this status.",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/AnalysisStatus"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only analyses in this status.",
+              "examples": [
+                "succeeded"
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "description": "Only analyses submitted for this area.",
+            "in": "query",
+            "name": "areaId",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only analyses submitted for this area.",
+              "examples": [
+                "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d"
+              ],
+              "title": "Areaid"
+            }
+          },
+          {
+            "description": "Page number, starting at 1.",
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "description": "Page number, starting at 1.",
+              "examples": [
+                1
+              ],
+              "maximum": 1000000,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Maximum items per page.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "description": "Maximum items per page.",
+              "examples": [
+                20
+              ],
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_list_AnalysisResponse__"
+                }
+              }
+            },
+            "description": "Page of analyses with pagination metadata."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "VALIDATION_ERROR: page, limit, sort, status, or areaId outside the allowed values."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "UNAUTHORIZED: access token missing, invalid, or expired.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Authentication scheme the client should use.",
+                "schema": {
+                  "example": "Bearer",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMITED: too many requests.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "example": 60,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR: an unexpected error occurred."
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "List the current user's analyses",
+        "tags": [
+          "analyses"
+        ]
+      },
+      "post": {
+        "description": "Validates ownership, date range, resolution, and the bounding-grid cell count, then queues the analysis and returns 202 with the job representation immediately. Poll GET /analyses/{analysisId} for status and stage; fetch results after it succeeds. Submission is rate limited to 20 per hour per user by default, and at most the configured number of analyses (3 by default) may be queued or running per user at once.",
+        "operationId": "submit_analysis_api_v1_analyses_post",
+        "parameters": [
+          {
+            "description": "Optional client-generated unique key (a UUID is recommended), scoped per user. Replaying the same key and payload returns the original analysis; the same key with a different payload is a 409 IDEMPOTENCY_CONFLICT.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional client-generated unique key (a UUID is recommended), scoped per user. Replaying the same key and payload returns the original analysis; the same key with a different payload is a 409 IDEMPOTENCY_CONFLICT.",
+              "examples": [
+                "00000000-0000-4000-8000-000000000001"
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnalysisCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_AnalysisResponse_"
+                }
+              }
+            },
+            "description": "Analysis queued, or the original analysis on an idempotent replay.",
+            "headers": {
+              "Location": {
+                "description": "URL of the analysis to poll.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "VALIDATION_ERROR for malformed fields, INVALID_DATE_RANGE for an inverted, over-long, future, pre-1940, or too-recent range (the message names the latest available end date), or INVALID_GEOMETRY for an unusable stored area. Details name the field where one applies."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "UNAUTHORIZED: access token missing, invalid, or expired.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Authentication scheme the client should use.",
+                "schema": {
+                  "example": "Bearer",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "NOT_FOUND: no such area, or it belongs to another user; the two are indistinguishable."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "IDEMPOTENCY_CONFLICT: the Idempotency-Key was already used with a different payload. LIMIT_EXCEEDED: the bounding grid would exceed the cell cap, or the per-user concurrent analysis limit is already reached."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "PAYLOAD_TOO_LARGE: the request body exceeds the size limit."
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "UNSUPPORTED_MEDIA_TYPE: Content-Type must be application/json."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMITED: too many requests.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "example": 60,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR: an unexpected error occurred."
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Submit an analysis",
+        "tags": [
+          "analyses"
+        ]
+      }
+    },
+    "/api/v1/analyses/{analysisId}": {
+      "get": {
+        "description": "Poll for status and stage. Poll at most every 2 seconds per analysis and stop on a terminal state (succeeded or failed). A failed analysis is a successful 200 carrying errorCode and errorMessage. Another user's analysis returns 404, not 403.",
+        "operationId": "get_analysis_api_v1_analyses__analysisId__get",
+        "parameters": [
+          {
+            "description": "Analysis ID.",
+            "in": "path",
+            "name": "analysisId",
+            "required": true,
+            "schema": {
+              "description": "Analysis ID.",
+              "examples": [
+                "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+              ],
+              "format": "uuid",
+              "title": "Analysisid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_AnalysisResponse_"
+                }
+              }
+            },
+            "description": "The analysis."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "VALIDATION_ERROR: analysisId is not a valid UUID."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "UNAUTHORIZED: access token missing, invalid, or expired.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Authentication scheme the client should use.",
+                "schema": {
+                  "example": "Bearer",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "NOT_FOUND: no such analysis, or it belongs to another user; the two are indistinguishable."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMITED: too many requests.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "example": 60,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR: an unexpected error occurred."
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Get an analysis",
+        "tags": [
+          "analyses"
+        ]
+      }
+    },
+    "/api/v1/analyses/{analysisId}/results": {
+      "get": {
+        "description": "Statistics, full provenance, and the GeoJSON heatmap feature collection. Available only after the analysis succeeds; earlier requests return 409 INVALID_STATE with the current status. Synthetic content is labelled in provenance and on every cell. Results are immutable once succeeded: the response carries an ETag and Cache-Control: private, and a matching If-None-Match returns 304. Large responses are gzip-compressed when the client accepts it.",
+        "operationId": "get_analysis_results_api_v1_analyses__analysisId__results_get",
+        "parameters": [
+          {
+            "description": "Analysis ID.",
+            "in": "path",
+            "name": "analysisId",
+            "required": true,
+            "schema": {
+              "description": "Analysis ID.",
+              "examples": [
+                "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+              ],
+              "format": "uuid",
+              "title": "Analysisid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_AnalysisResultsResponse_"
+                }
+              }
+            },
+            "description": "Statistics, provenance, and heatmap.",
+            "headers": {
+              "Cache-Control": {
+                "description": "private: results are per-user data.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "Validator for this immutable result; send as If-None-Match.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "If-None-Match matched the current ETag; no body."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "VALIDATION_ERROR: analysisId is not a valid UUID."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "UNAUTHORIZED: access token missing, invalid, or expired.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Authentication scheme the client should use.",
+                "schema": {
+                  "example": "Bearer",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "NOT_FOUND: no such analysis, or it belongs to another user; the two are indistinguishable."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "INVALID_STATE: the analysis has not succeeded yet; details carry the current status."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMITED: too many requests.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "example": 60,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR: an unexpected error occurred."
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Get analysis results",
+        "tags": [
+          "analyses"
+        ]
+      }
+    },
+    "/api/v1/areas": {
+      "get": {
+        "description": "Only the caller's areas. An empty result is a 200 with an empty data array and pagination metadata.",
+        "operationId": "list_areas_api_v1_areas_get",
+        "parameters": [
+          {
+            "description": "Sort field; a leading - means descending.",
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "default": "-createdAt",
+              "description": "Sort field; a leading - means descending.",
+              "enum": [
+                "createdAt",
+                "-createdAt",
+                "name",
+                "-name"
+              ],
+              "examples": [
+                "-createdAt"
+              ],
+              "title": "Sort",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page number, starting at 1.",
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "description": "Page number, starting at 1.",
+              "examples": [
+                1
+              ],
+              "maximum": 1000000,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Maximum items per page.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "description": "Maximum items per page.",
+              "examples": [
+                20
+              ],
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_list_AreaResponse__"
+                }
+              }
+            },
+            "description": "Page of areas with pagination metadata."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "VALIDATION_ERROR: page, limit, or sort outside the allowed values."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "UNAUTHORIZED: access token missing, invalid, or expired.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Authentication scheme the client should use.",
+                "schema": {
+                  "example": "Bearer",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMITED: too many requests.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "example": 60,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR: an unexpected error occurred."
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "List the current user's areas",
+        "tags": [
+          "areas"
+        ]
+      },
+      "post": {
+        "description": "Creates an area owned by the caller. Geometry is a GeoJSON Polygon, longitude first, with only type and coordinates members; by default at most 1,000 vertices in total and 2,500 km2.",
+        "operationId": "create_area_api_v1_areas_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AreaCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_AreaResponse_"
+                }
+              }
+            },
+            "description": "Area created.",
+            "headers": {
+              "Location": {
+                "description": "URL of the created area.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "VALIDATION_ERROR for malformed fields, or INVALID_GEOMETRY when the GeoJSON parses but the polygon is unusable: wrong type, extra members (including crs), self-intersecting, empty, zero-area, out-of-range coordinates, an antimeridian-crossing edge, or over the vertex or area limits. Details name the field."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "UNAUTHORIZED: access token missing, invalid, or expired.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Authentication scheme the client should use.",
+                "schema": {
+                  "example": "Bearer",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "PAYLOAD_TOO_LARGE: the request body exceeds the size limit."
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "UNSUPPORTED_MEDIA_TYPE: Content-Type must be application/json."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMITED: too many requests.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "example": 60,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR: an unexpected error occurred."
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Create an area",
+        "tags": [
+          "areas"
+        ]
+      }
+    },
+    "/api/v1/areas/{areaId}": {
+      "delete": {
+        "description": "Deletes the area and returns a confirmation message. Deleting an already-deleted area returns 404.",
+        "operationId": "delete_area_api_v1_areas__areaId__delete",
+        "parameters": [
+          {
+            "description": "Area ID.",
+            "in": "path",
+            "name": "areaId",
+            "required": true,
+            "schema": {
+              "description": "Area ID.",
+              "examples": [
+                "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d"
+              ],
+              "format": "uuid",
+              "title": "Areaid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_AreaDeleteResponse_"
+                }
+              }
+            },
+            "description": "Area deleted; confirmation message returned."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "VALIDATION_ERROR: areaId is not a valid UUID."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "UNAUTHORIZED: access token missing, invalid, or expired.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Authentication scheme the client should use.",
+                "schema": {
+                  "example": "Bearer",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "NOT_FOUND: no such area, or it belongs to another user; the two are indistinguishable."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMITED: too many requests.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "example": 60,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR: an unexpected error occurred."
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Delete an area",
+        "tags": [
+          "areas"
+        ]
+      },
+      "get": {
+        "description": "Another user's area returns 404, not 403.",
+        "operationId": "get_area_api_v1_areas__areaId__get",
+        "parameters": [
+          {
+            "description": "Area ID.",
+            "in": "path",
+            "name": "areaId",
+            "required": true,
+            "schema": {
+              "description": "Area ID.",
+              "examples": [
+                "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d"
+              ],
+              "format": "uuid",
+              "title": "Areaid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_AreaResponse_"
+                }
+              }
+            },
+            "description": "The area."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "VALIDATION_ERROR: areaId is not a valid UUID."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "UNAUTHORIZED: access token missing, invalid, or expired.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Authentication scheme the client should use.",
+                "schema": {
+                  "example": "Bearer",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "NOT_FOUND: no such area, or it belongs to another user; the two are indistinguishable."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMITED: too many requests.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "example": 60,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR: an unexpected error occurred."
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Get an area",
+        "tags": [
+          "areas"
+        ]
+      },
+      "patch": {
+        "description": "Only supplied fields change. At least one field is required and an explicit null is rejected rather than treated as clearing the field.",
+        "operationId": "update_area_api_v1_areas__areaId__patch",
+        "parameters": [
+          {
+            "description": "Area ID.",
+            "in": "path",
+            "name": "areaId",
+            "required": true,
+            "schema": {
+              "description": "Area ID.",
+              "examples": [
+                "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d"
+              ],
+              "format": "uuid",
+              "title": "Areaid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AreaUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_AreaResponse_"
+                }
+              }
+            },
+            "description": "The updated area."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "VALIDATION_ERROR for malformed fields, or INVALID_GEOMETRY when the GeoJSON parses but the polygon is unusable: wrong type, extra members (including crs), self-intersecting, empty, zero-area, out-of-range coordinates, an antimeridian-crossing edge, or over the vertex or area limits. Details name the field."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "UNAUTHORIZED: access token missing, invalid, or expired.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Authentication scheme the client should use.",
+                "schema": {
+                  "example": "Bearer",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "NOT_FOUND: no such area, or it belongs to another user; the two are indistinguishable."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "PAYLOAD_TOO_LARGE: the request body exceeds the size limit."
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "UNSUPPORTED_MEDIA_TYPE: Content-Type must be application/json."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMITED: too many requests.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "example": 60,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR: an unexpected error occurred."
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Update an area",
+        "tags": [
+          "areas"
+        ]
+      }
+    },
+    "/api/v1/auth/login": {
+      "post": {
+        "description": "Returns a short-lived access token and sets the HttpOnly refresh cookie. Failure is deliberately generic: it does not say whether the email or the password was wrong.",
+        "operationId": "login_api_v1_auth_login_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_AuthResponse_"
+                }
+              }
+            },
+            "description": "Logged in; refresh cookie set.",
+            "headers": {
+              "Set-Cookie": {
+                "description": "HttpOnly refresh cookie (default name heatscope_refresh), scoped to the auth path. The refresh token never appears in a response body.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "VALIDATION_ERROR: the request failed validation; details name the fields."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "INVALID_CREDENTIALS: email or password is incorrect.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Authentication scheme the client should use.",
+                "schema": {
+                  "example": "Bearer",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "FORBIDDEN: cross-origin request rejected."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "PAYLOAD_TOO_LARGE: the request body exceeds the size limit."
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "UNSUPPORTED_MEDIA_TYPE: Content-Type must be application/json."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMITED: too many requests.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "example": 60,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR: an unexpected error occurred."
+          }
+        },
+        "summary": "Log in with email and password",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/logout": {
+      "post": {
+        "description": "Cookie-authenticated: revokes the refresh session named by the HttpOnly refresh cookie and clears the cookie. Idempotent: a missing or unknown cookie still returns 200 with the same confirmation message. No request body.",
+        "operationId": "logout_api_v1_auth_logout_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_LogoutResponse_"
+                }
+              }
+            },
+            "description": "Logged out; refresh cookie cleared.",
+            "headers": {
+              "Set-Cookie": {
+                "description": "HttpOnly refresh cookie (default name heatscope_refresh), scoped to the auth path. The refresh token never appears in a response body.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "FORBIDDEN: cross-origin request rejected."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMITED: too many requests.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "example": 60,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR: an unexpected error occurred."
+          }
+        },
+        "summary": "Log out and revoke the refresh session",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/me": {
+      "get": {
+        "description": "Requires the Bearer access token.",
+        "operationId": "me_api_v1_auth_me_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_UserResponse_"
+                }
+              }
+            },
+            "description": "The current user."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "UNAUTHORIZED: access token missing, invalid, or expired.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Authentication scheme the client should use.",
+                "schema": {
+                  "example": "Bearer",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMITED: too many requests.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "example": 60,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR: an unexpected error occurred."
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Get the current user",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/refresh": {
+      "post": {
+        "description": "Cookie-authenticated: reads the HttpOnly refresh cookie set by login (default name heatscope_refresh), rotates it, and returns a new access token. No request body and no Bearer token. Reusing an already-rotated refresh token revokes the whole session family.",
+        "operationId": "refresh_api_v1_auth_refresh_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_AuthResponse_"
+                }
+              }
+            },
+            "description": "New access token; rotated refresh cookie set.",
+            "headers": {
+              "Set-Cookie": {
+                "description": "HttpOnly refresh cookie (default name heatscope_refresh), scoped to the auth path. The refresh token never appears in a response body.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "UNAUTHORIZED: refresh cookie missing, invalid, expired, or reused.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Authentication scheme the client should use.",
+                "schema": {
+                  "example": "Bearer",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "FORBIDDEN: cross-origin request rejected."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMITED: too many requests.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "example": 60,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR: an unexpected error occurred."
+          }
+        },
+        "summary": "Rotate the refresh token and issue a new access token",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/register": {
+      "post": {
+        "description": "Creates the account and returns it. No token is issued: log in next. There is no Location header because the only user URL, /auth/me, needs a token registration does not issue.",
+        "operationId": "register_api_v1_auth_register_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_UserResponse_"
+                }
+              }
+            },
+            "description": "Account created."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "VALIDATION_ERROR: invalid fields, a password under the minimum length, or a common password."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "FORBIDDEN: cross-origin request rejected."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "CONFLICT: an account with this email already exists."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "PAYLOAD_TOO_LARGE: the request body exceeds the size limit."
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "UNSUPPORTED_MEDIA_TYPE: Content-Type must be application/json."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMITED: too many requests.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "example": 60,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR: an unexpected error occurred."
+          }
+        },
+        "summary": "Register a new account",
+        "tags": [
+          "auth"
+        ]
+      }
+    }
+  },
+  "tags": [
+    {
+      "description": "Accounts, login, and refresh sessions.",
+      "name": "auth"
+    },
+    {
+      "description": "User-owned study areas.",
+      "name": "areas"
+    },
+    {
+      "description": "Async heat analyses: submit, poll, and fetch results.",
+      "name": "analyses"
+    }
+  ]
+}

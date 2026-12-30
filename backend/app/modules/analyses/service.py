@@ -26,6 +26,7 @@ from app.core.errors import (
     ValidationAppError,
 )
 from app.core.logging import get_logger
+from app.core.pagination import PaginationParams
 from app.db.session import UnitOfWork
 from app.geospatial.classification import HeatBand, HeatThresholds, classify_temperature
 from app.geospatial.geometry import validate_polygon
@@ -41,7 +42,7 @@ from app.integrations.weather.provider import (
     utc_now,
 )
 from app.modules.analyses.models import Analysis, AnalysisCell, AnalysisStage, AnalysisStatus
-from app.modules.analyses.repository import AnalysisRepository
+from app.modules.analyses.repository import SORT_FIELDS, AnalysisRepository
 from app.modules.areas.repository import AreaRepository
 
 logger = get_logger("app.analyses")
@@ -446,6 +447,34 @@ class AnalysisService:
                     f"latest available end date is {latest_available.isoformat()}."
                 )
 
+    async def list_analyses(
+        self,
+        owner_id: uuid.UUID,
+        pagination: PaginationParams,
+        sort: str,
+        *,
+        status: AnalysisStatus | None = None,
+        area_id: uuid.UUID | None = None,
+    ) -> tuple[list[AnalysisResult], int]:
+        if sort not in SORT_FIELDS:
+            raise ValidationAppError(
+                details=[
+                    ErrorDetail(
+                        field="sort",
+                        issue=f"sort must be one of: {', '.join(sorted(SORT_FIELDS))}.",
+                    )
+                ]
+            )
+        analyses, total = await self._analyses.list_for_owner(
+            owner_id,
+            pagination.offset,
+            pagination.limit,
+            sort,
+            status=status,
+            area_id=area_id,
+        )
+        return [_to_result(analysis) for analysis in analyses], total
+
     async def get_analysis(self, owner_id: uuid.UUID, analysis_id: uuid.UUID) -> AnalysisResult:
         return _to_result(await self._get_owned(owner_id, analysis_id))
 
@@ -661,6 +690,12 @@ class AnalysisService:
             "maxCelsius": round(max(cell.max_celsius for cell in cells), 4),
             "cellCount": len(cells),
             "bandCounts": band_counts,
+            # Recorded so the legend stays truthful if thresholds are tuned later.
+            "heatThresholds": {
+                "moderateCelsius": self._config.thresholds.moderate_celsius,
+                "highCelsius": self._config.thresholds.high_celsius,
+                "veryHighCelsius": self._config.thresholds.very_high_celsius,
+            },
         }
         provenance_payload = _provenance_payload(
             provenance, analysis.resolution_meters, observation_count

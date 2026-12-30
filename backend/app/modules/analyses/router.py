@@ -1,7 +1,7 @@
 import uuid
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Header, Path, Request
+from fastapi import APIRouter, Depends, Header, Path, Query, Request
 from fastapi.responses import JSONResponse, Response
 
 from app.core.dependencies import require_json_content_type
@@ -17,11 +17,14 @@ from app.core.envelope import (
     validation_response,
 )
 from app.core.errors import ErrorDetail, ValidationAppError
+from app.core.pagination import PaginationParams, get_pagination_params, pagination_meta
 from app.modules.analyses.dependencies import AnalysisServiceDep
+from app.modules.analyses.models import AnalysisStatus
 from app.modules.analyses.schemas import (
     AnalysisCreate,
     AnalysisResponse,
     AnalysisResultsResponse,
+    AnalysisSort,
 )
 from app.modules.analyses.service import AnalysisResult, AnalysisResults
 from app.modules.auth.dependencies import CurrentUser, SettingsDep
@@ -199,6 +202,69 @@ async def submit_analysis(
         status_code=202,
         content=success_envelope(_analysis_body(result)),
         headers={"Location": f"{settings.api_v1_prefix}/analyses/{result.id}"},
+    )
+
+
+@router.get(
+    "",
+    summary="List the current user's analyses",
+    description=(
+        "Only the caller's analyses, newest first by default. Filter by "
+        "status or areaId; a filter that matches nothing, including an "
+        "areaId belonging to another user, is a 200 with an empty data "
+        "array and pagination metadata, not a 404. Sort by createdAt, "
+        "name, or status, with a leading - for descending; ties break "
+        "on id so paging cannot repeat or skip rows."
+    ),
+    response_model=Envelope[list[AnalysisResponse]],
+    responses={
+        200: {
+            "model": Envelope[list[AnalysisResponse]],
+            "description": "Page of analyses with pagination metadata.",
+        },
+        400: validation_response(
+            "VALIDATION_ERROR: page, limit, sort, status, or areaId outside the allowed values."
+        ),
+        401: unauthorized_response(_UNAUTHORIZED),
+        429: rate_limited_response(),
+        500: internal_error_response(),
+    },
+)
+async def list_analyses(
+    service: AnalysisServiceDep,
+    current_user: CurrentUser,
+    pagination: Annotated[PaginationParams, Depends(get_pagination_params)],
+    sort: Annotated[
+        AnalysisSort,
+        Query(
+            description="Sort field; a leading - means descending.",
+            examples=["-createdAt"],
+        ),
+    ] = "-createdAt",
+    status: Annotated[
+        AnalysisStatus | None,
+        Query(
+            description="Only analyses in this status.",
+            examples=["succeeded"],
+        ),
+    ] = None,
+    area_id: Annotated[
+        uuid.UUID | None,
+        Query(
+            alias="areaId",
+            description="Only analyses submitted for this area.",
+            examples=["9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d"],
+        ),
+    ] = None,
+) -> JSONResponse:
+    results, total = await service.list_analyses(
+        current_user.id, pagination, sort, status=status, area_id=area_id
+    )
+    return JSONResponse(
+        content=success_envelope(
+            [_analysis_body(result) for result in results],
+            pagination=pagination_meta(pagination, total),
+        )
     )
 
 

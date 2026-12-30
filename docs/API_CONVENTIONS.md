@@ -53,6 +53,7 @@ GET    /api/v1/areas/{areaId}
 PATCH  /api/v1/areas/{areaId}
 DELETE /api/v1/areas/{areaId}
 POST   /api/v1/analyses
+GET    /api/v1/analyses
 GET    /api/v1/analyses/{analysisId}
 GET    /api/v1/analyses/{analysisId}/results
 GET    /api/v1/monitoring-rules
@@ -312,6 +313,13 @@ Mapping rules:
   Filter values are validated like any other input; an invalid enum filter is a
   400. There is no generic query language, no `filter[field]=value` syntax, and no
   client-supplied SQL fragments in any form.
+- `GET /api/v1/analyses` is the caller's analysis history. Its sort whitelist is
+  `createdAt`, `-createdAt`, `name`, `-name`, `status`, and `-status` (default
+  `-createdAt`, ties break on `id` in the sort direction), and its filters are
+  `status` (one of `queued`, `running`, `succeeded`, `failed`) and `areaId`.
+  Ownership scopes the list before filters apply, so a filter matching nothing,
+  including another user's `areaId`, returns an empty 200 page rather than a
+  404 that would confirm the area exists.
 - Search, where an endpoint supports it, is a single `q` parameter matched against
   documented fields. It is not a substitute for structured filters.
 
@@ -397,12 +405,19 @@ configurable in settings:
   client bug or abuse, and the logs should make which one obvious.
 - Polling job status is expected behaviour and sits in the general bucket. Clients
   poll at most every 2 seconds per job and stop on terminal states; the frontend
-  implements this and the API documentation states it for other clients.
+  implements this and the API documentation states it for other clients. The
+  frontend schedules each poll after the previous response arrives (so a slow
+  response still counts), backs off exponentially up to 30 seconds after
+  repeated transient failures, and stops polling on a permanent failure
+  (400/401/403/404) instead of retrying it forever.
 
 ## Async job contract
 
 - Submitting an analysis returns 202 and the job representation immediately. The
-  client polls `GET /api/v1/analyses/{analysisId}` for `status` and `stage`.
+  client polls `GET /api/v1/analyses/{analysisId}` for `status` and `stage`, and
+  lists past submissions through `GET /api/v1/analyses` (see pagination,
+  sorting, and filtering above for its sort whitelist and `status`/`areaId`
+  filters).
   Progress is a stage name (`queued`, `gridding`, `fetching`, `classifying`,
   `persisting`, `completed`, `failed`), not a percentage.
 - Status values: `queued`, `running`, `succeeded`, `failed`. Terminal states are
@@ -421,7 +436,13 @@ configurable in settings:
   values, heat classification, and whether its value includes synthetic variation.
   `bandCounts` counts cells per heat band; it is not an area share, because
   clipped edge cells cover less ground than full cells. The statistics mean is
-  area-weighted for the same reason.
+  area-weighted for the same reason. Statistics also record `heatThresholds`
+  (`moderateCelsius`, `highCelsius`, `veryHighCelsius`): the band edges in
+  force when the analysis was classified, so legends stay truthful if the
+  configured thresholds are tuned later. `heatThresholds` is null only on
+  analyses completed before thresholds were recorded; clients must show those
+  bands by name without numeric thresholds rather than assuming the current
+  defaults.
 - A succeeded result is immutable: the results response carries an `ETag` and
   `Cache-Control: private`, and a request whose `If-None-Match` matches returns
   304 with no body. Responses over 1 KB are gzip-compressed when the client
@@ -552,10 +573,13 @@ in settings (default `heatscope_refresh`), so they document the cookie in
 their descriptions rather than declaring a static cookie scheme that could
 name the wrong cookie.
 
-The Angular client's API types are generated from this specification. Hand-written
-duplicates of envelope, error, or resource types in the frontend are a defect.
-Regenerating the client after an API change is part of the same PR when the
-dashboard consumes the change.
+The Angular client's API types are generated from this specification into
+`frontend/src/app/api/generated/` from the committed snapshot at
+`frontend/src/app/api/openapi.json`. Hand-written duplicates of envelope,
+error, or resource types in the frontend are a defect. Regenerating with
+`npm run generate:api` in `frontend/` after an API change is part of the same
+PR when the dashboard consumes the change; CI fails when the snapshot or the
+generated types are stale.
 
 ## API checklist for a PR
 

@@ -157,6 +157,7 @@ def _install_middleware(app: FastAPI, settings: Settings, rate_limiter: RateLimi
             "Idempotency-Key",
             "If-None-Match",
             "X-API-Key",
+            settings.request_id_header,
         ],
         expose_headers=[
             "Retry-After",

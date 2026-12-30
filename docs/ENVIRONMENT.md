@@ -81,7 +81,7 @@ because they are not real credentials.
 
 | Variable | Required / default | Example placeholder | Notes |
 | --- | --- | --- | --- |
-| `DATABASE_URL` | Required | `postgresql+asyncpg://heatscope:heatscope@localhost:5432/heatscope` | SQLAlchemy async URL. Credentials in the placeholder are local-only and must not be reused anywhere real. |
+| `DATABASE_URL` | Required | `postgresql+asyncpg://heatscope:heatscope@localhost:5432/heatscope` | SQLAlchemy async URL. Managed-provider `postgres://` and `postgresql://` URLs are normalised to `postgresql+asyncpg://` at startup. Credentials in the placeholder are local-only and must not be reused anywhere real. |
 | `TEST_DATABASE_URL` | Required in test | `postgresql+asyncpg://heatscope:heatscope@localhost:5432/heatscope_test` | Separate database. The test suite refuses to run if this resolves to the same database as `DATABASE_URL`. |
 | `DATABASE_POOL_SIZE` | Default `5` | `5` | Per-process pool. Worker and API each have their own. |
 | `DATABASE_MAX_OVERFLOW` | Default `10` | `10` | Bounded; unbounded pools hide leaks. |
@@ -157,7 +157,7 @@ decision with a reason in the PR.
 | `ANALYSIS_MAX_RESOLUTION_METERS` | Default `1000` | `1000` | Synthetic grid spacing ceiling. |
 | `ANALYSIS_MAX_GRID_CELLS` | Default `10000` | `10000` | Hard cap computed before processing starts. |
 | `ANALYSIS_MAX_CONCURRENT_PER_USER` | Default `3`, 1 to 10 | `3` | Analyses queued or running per user at once; submissions beyond it return 409 `LIMIT_EXCEEDED`. Idempotent replays are exempt. |
-| `HEAT_THRESHOLD_MODERATE_C` | Default `30` | `30` | Classification bands: low below moderate, then high, then very high. |
+| `HEAT_THRESHOLD_MODERATE_C` | Default `30` | `30` | Classification bands: low below moderate, then high, then very high. The thresholds used are recorded in each succeeded analysis statistics. |
 | `HEAT_THRESHOLD_HIGH_C` | Default `33` | `33` | Must be greater than the moderate threshold; validated. |
 | `HEAT_THRESHOLD_VERY_HIGH_C` | Default `36` | `36` | Must be greater than the high threshold; validated. |
 
@@ -201,12 +201,18 @@ only when that provider is selected, and is treated as a secret under the rules 
 ### Frontend
 
 Frontend variables are build-time and public. They are documented here so there is
-one catalogue, and mirrored in the Angular environment files.
+one catalogue. `frontend/scripts/write-environment.mjs` validates them and
+generates `frontend/src/environments/environment.production.ts` plus the nginx
+configuration whose CSP `connect-src` contains the API origin. Compose passes
+them as frontend image build arguments; a host production build reads them from
+the shell environment. The static frontend does not read them at runtime, so
+changing either value requires a rebuild. Do not commit a locally generated
+production environment file for a non-default API origin.
 
 | Variable | Required / default | Example placeholder | Notes |
 | --- | --- | --- | --- |
-| `FRONTEND_API_BASE_URL` | Default `http://localhost:8000/api/v1` | `http://localhost:8000/api/v1` | Must match `API_V1_PREFIX` and the deployed API origin. |
-| `FRONTEND_APP_ENV` | Default `development` | `development` | Mirrors `APP_ENV` for build flavour only. Never used for security decisions. |
+| `FRONTEND_API_BASE_URL` | Default `http://localhost:8000/api/v1` | `http://localhost:8000/api/v1` | Absolute http/https browser-facing API base URL, without credentials, query, or fragment. Must match `API_V1_PREFIX`; its origin is generated into the frontend CSP. |
+| `FRONTEND_APP_ENV` | Default `development` in `.env.example`; `production` when unset for a host production build | `development` | Build flavour only. Never used for security decisions. |
 
 ### Observability and logging
 
@@ -257,6 +263,26 @@ one catalogue, and mirrored in the Angular environment files.
 Tests never point at production or development data. The suite checks the test
 database name before running migrations and aborts if it does not look like a test
 database.
+
+## Render free portfolio deployment
+
+`render.yaml` is the source of truth for the free portfolio deployment. It wires
+`DATABASE_URL` from Render Postgres, points `REDIS_URL` at the ephemeral Redis
+process in the web container, and generates `JWT_SECRET_KEY` on Render; no
+secret values are committed. The web
+service runs with `APP_ENV=production`, JSON logs, secure cross-site refresh
+cookies (`COOKIE_SAMESITE=none`), one trusted proxy hop, small database pools,
+and Celery concurrency of one. CORS is restricted to the deployed Vercel
+origins plus localhost for local frontend testing.
+
+Render has no free background-worker instance, and a workspace gets one free
+Key Value instance. The free deployment therefore runs Celery worker, Beat, and
+ephemeral Redis in the web container after migrations. This is a portfolio cost
+trade-off, not the production shape: idle spin-down pauses scheduled work,
+broker/cache state resets on restart, and free Postgres expires after 30 days.
+Postgres remains the source of truth, and the Beat sweeper re-enqueues queued
+analyses after a restart. A production deployment splits API, worker, and Beat,
+and uses paid database and managed Redis plans with persistence and backups.
 
 ## Docker Compose handling
 

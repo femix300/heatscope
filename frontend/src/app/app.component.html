@@ -1,0 +1,31 @@
+@if (isAuthenticated()) {
+  <header class="app-header">
+    <a class="brand" routerLink="/dashboard" aria-label="HeatScope dashboard">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span>HeatScope</span>
+    </a>
+    <nav class="main-nav" aria-label="Main navigation">
+      <a routerLink="/dashboard" routerLinkActive="active">Dashboard</a>
+      <a routerLink="/areas" routerLinkActive="active">Areas</a>
+      <a routerLink="/analyses" routerLinkActive="active">Analyses</a>
+      <a routerLink="/analyses/new" routerLinkActive="active">New analysis</a>
+    </nav>
+    <div class="account">
+      <span class="account-name">{{ displayName() }}</span>
+      <button
+        type="button"
+        class="button button-secondary logout"
+        [disabled]="loggingOut()"
+        (click)="logout()"
+      >
+        {{ loggingOut() ? 'Logging out...' : 'Log out' }}
+      </button>
+    </div>
+  </header>
+  @if (logoutError(); as message) {
+    <p class="alert alert-error logout-error" role="alert">{{ message }}</p>
+  }
+}
+<main>
+  <router-outlet />
+</main>
