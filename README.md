@@ -29,7 +29,9 @@ provenance. Monitoring lands in a later phase.
 - Data: Open-Meteo historical weather data, plus a deterministic synthetic layer for
   fine-grained spatial variation. Synthetic values are labelled synthetic in API
   responses, the UI, and reports. They are not measurements.
-- Infrastructure: Docker Compose for local development, GitHub Actions for CI
+- Infrastructure: Docker Compose for local development, GitHub Actions for CI,
+  Vercel for the frontend preview, and Render free instances for the portfolio
+  backend deployment
 
 ## Local setup
 
@@ -62,6 +64,24 @@ uv sync --frozen
 uv run alembic upgrade head
 uv run uvicorn app.main:create_app --factory --reload --port 8000
 ```
+
+## Portfolio deployment
+
+`render.yaml` defines the free Render deployment: one Docker web service, one
+Render Postgres database, and one Render Key Value instance. Render has no free
+background-worker instance, so the portfolio deployment runs Celery worker and
+Beat inside the web container after applying Alembic migrations. That keeps the
+demo free, but it is not a production topology: the web service spins down when
+idle, scheduled work only runs while it is awake, free Key Value has no
+persistence, and free Postgres expires after 30 days. Split worker and Beat into
+paid services and use paid database/Key Value plans before relying on HeatScope
+for real users or durable data.
+
+The frontend is deployed separately on Vercel. Its build-time
+`FRONTEND_API_BASE_URL` must point at the Render API, and the Render
+`CORS_ALLOWED_ORIGINS` value must include the exact Vercel origin. Refresh
+cookies use `COOKIE_SECURE=true` and `COOKIE_SAMESITE=none` for that cross-site
+portfolio deployment.
 
 ## Tests and quality gates
 

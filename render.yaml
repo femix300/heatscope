@@ -1,0 +1,151 @@
+# HeatScope portfolio deployment on Render free instances.
+# Resource names (keep wiring references in sync):
+#   database: heatscope-db
+#   key value: heatscope-redis
+#   web: heatscope-api
+#
+# Render has no free background-worker instance, so the free portfolio
+# deployment runs Celery worker and Beat inside the web container. This is a
+# deliberate cost trade-off: the service spins down when idle, and scheduled
+# work only runs while it is awake. Split worker and Beat into paid services
+# before treating this as a production deployment.
+
+databases:
+  - name: heatscope-db
+    plan: free
+    region: frankfurt
+    postgresMajorVersion: "17"
+    databaseName: heatscope
+    user: heatscope
+    ipAllowList: []
+
+envVarGroups:
+  - name: heatscope-shared
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: APP_NAME
+        value: heatscope
+      - key: HOST
+        value: 0.0.0.0
+      - key: API_V1_PREFIX
+        value: /api/v1
+      - key: TRUSTED_PROXY_COUNT
+        value: "1"
+      - key: DATABASE_POOL_SIZE
+        value: "2"
+      - key: DATABASE_MAX_OVERFLOW
+        value: "2"
+      - key: DATABASE_POOL_TIMEOUT_SECONDS
+        value: "30"
+      - key: DATABASE_ECHO_SQL
+        value: "false"
+      - key: CELERY_TASK_TIME_LIMIT_SECONDS
+        value: "600"
+      - key: CELERY_TASK_SOFT_TIME_LIMIT_SECONDS
+        value: "540"
+      - key: CELERY_WORKER_CONCURRENCY
+        value: "1"
+      - key: ANALYSIS_MAX_RETRIES
+        value: "3"
+      - key: JWT_ALGORITHM
+        value: HS256
+      - key: JWT_ISSUER
+        value: heatscope
+      - key: JWT_AUDIENCE
+        value: heatscope-api
+      - key: ACCESS_TOKEN_EXPIRE_MINUTES
+        value: "15"
+      - key: REFRESH_TOKEN_EXPIRE_DAYS
+        value: "7"
+      - key: REFRESH_COOKIE_NAME
+        value: heatscope_refresh
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: COOKIE_SAMESITE
+        value: none
+      - key: PASSWORD_MIN_LENGTH
+        value: "12"
+      - key: CORS_ALLOWED_ORIGINS
+        value: https://heatscope-beryl.vercel.app,https://heatscope-git-feature-angular-dashboard-ice-nomba-hackathon.vercel.app,http://localhost:4200
+      - key: CORS_ALLOW_CREDENTIALS
+        value: "true"
+      - key: RATE_LIMIT_ENABLED
+        value: "true"
+      - key: WEATHER_PROVIDER
+        value: hybrid
+      - key: OPEN_METEO_BASE_URL
+        value: https://archive-api.open-meteo.com
+      - key: OPEN_METEO_TIMEOUT_SECONDS
+        value: "30"
+      - key: OPEN_METEO_MAX_RETRIES
+        value: "3"
+      - key: OPEN_METEO_ARCHIVE_LAG_DAYS
+        value: "6"
+      - key: SYNTHETIC_DATA_SEED
+        value: "42"
+      - key: SYNTHETIC_DATA_VERSION
+        value: "1"
+      - key: STORAGE_BACKEND
+        value: local
+      - key: STORAGE_LOCAL_PATH
+        value: /tmp/heatscope-storage
+      - key: EMAIL_ENABLED
+        value: "false"
+      - key: LOG_LEVEL
+        value: INFO
+      - key: LOG_FORMAT
+        value: json
+      - key: REQUEST_ID_HEADER
+        value: X-Request-Id
+
+services:
+  - type: keyvalue
+    name: heatscope-redis
+    plan: free
+    region: frankfurt
+    ipAllowList: []
+    maxmemoryPolicy: noeviction
+    persistenceMode: "off"
+
+  - type: web
+    name: heatscope-api
+    runtime: docker
+    plan: free
+    region: frankfurt
+    branch: feature/angular-dashboard
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    dockerCommand: >-
+      bash -c "alembic upgrade head || exit $?;
+      celery -A app.workers.celery_app:celery_app worker --beat
+      --loglevel=info --concurrency=1 &
+      worker_pid=$!;
+      uvicorn app.main:create_app --factory --host 0.0.0.0
+      --port ${PORT:-8000} &
+      api_pid=$!;
+      trap 'kill $worker_pid $api_pid' TERM INT;
+      wait -n $worker_pid $api_pid;
+      status=$?;
+      kill $worker_pid $api_pid 2>/dev/null || true;
+      exit $status"
+    healthCheckPath: /healthz
+    autoDeployTrigger: checksPass
+    buildFilter:
+      paths:
+        - backend/**
+        - render.yaml
+    envVars:
+      - fromGroup: heatscope-shared
+      - key: DATABASE_URL
+        fromDatabase:
+          name: heatscope-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          name: heatscope-redis
+          type: keyvalue
+          property: connectionString
+      - key: JWT_SECRET_KEY
+        generateValue: true
