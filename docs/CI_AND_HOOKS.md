@@ -106,7 +106,7 @@ or confuse the checks list.
    banned; it can silently change the tree.
 3. ESLint and Prettier check over `frontend/`.
 4. Strict TypeScript typecheck.
-5. Unit tests.
+5. Unit tests and build-configuration script tests.
 6. Production build. A build failure is a merge blocker even if tests pass.
 7. Generated API client freshness: regenerate types from the backend OpenAPI schema
    (committed snapshot) and fail if the committed client differs. Contract drift
@@ -139,9 +139,13 @@ their own tests, in the same spirit as the NACOS check scripts:
 
 1. Build backend and frontend images.
 2. `docker compose config` validates the compose file.
-3. Smoke check: start the stack, wait for `/healthz`, confirm `/readyz` passes with
-   database and Redis up, then tear down. This proves the one-command local run in
-   the README actually works on a clean machine.
+3. Smoke check: start database and Redis, run Alembic migrations, start the API
+   and frontend, wait for `/readyz`, load the frontend index and its JavaScript
+   bundle, verify cache/security/CSP headers on both, verify the bundle contains
+   the configured API base URL, and make browser-origin CORS preflight and API
+   calls from `http://localhost:4200`. This proves the one-command local run in
+   the README actually works on a clean machine and catches migration, bundle,
+   CSP, and frontend/API wiring failures before the weekly e2e journey.
 
 ### PostGIS service container (integration tests)
 
@@ -246,7 +250,7 @@ Local and CI run identical versions, declared in the repo:
 | PostgreSQL/PostGIS | Compose file and CI service image, same major version | Integration tests must run against the version production uses. |
 | Redis | Compose file and CI service image, same major version |  |
 | pre-commit hooks | `.pre-commit-config.yaml` revisions | Updated via Dependabot/chore PRs. |
-| GitHub Actions | Workflow YAML, pinned to major version at minimum, SHAs for third-party actions | Dependabot keeps them current. |
+| GitHub Actions | Workflow YAML, every action pinned to a full commit SHA with the release tag in a comment | Dependabot keeps them current. |
 
 Upgrading a toolchain version is a `chore/` PR that updates every pin in the table
 together and states what was verified. Half-upgraded toolchains (CI on one Python,

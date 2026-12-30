@@ -1,8 +1,11 @@
-import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { createClient } from '@hey-api/openapi-ts';
+
+import config from '../openapi-ts.config.mjs';
 
 const frontendDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const committedDir = resolve(frontendDir, 'src/app/api/generated');
@@ -19,24 +22,11 @@ function filesUnder(dir, base = dir) {
 }
 
 try {
-  const result = spawnSync(
-    resolve(frontendDir, 'node_modules/.bin/openapi-ts'),
-    [
-      '--input',
-      'src/app/api/openapi.json',
-      '--output',
-      generatedDir,
-      '--plugins',
-      '@hey-api/typescript',
-    ],
-    { cwd: frontendDir, stdio: 'inherit' },
-  );
-  if (result.error) {
-    throw result.error;
-  }
-  if (result.status !== 0) {
-    process.exit(result.status ?? 1);
-  }
+  process.chdir(frontendDir);
+  await createClient({
+    ...config,
+    output: { ...config.output, path: generatedDir },
+  });
 
   const committed = filesUnder(committedDir);
   const generated = filesUnder(generatedDir);

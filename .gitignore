@@ -17,6 +17,7 @@ htmlcov/
 node_modules/
 dist/
 .angular/
+frontend/nginx.generated.conf
 playwright-report/
 test-results/
 

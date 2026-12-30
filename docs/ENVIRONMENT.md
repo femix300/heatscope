@@ -157,7 +157,7 @@ decision with a reason in the PR.
 | `ANALYSIS_MAX_RESOLUTION_METERS` | Default `1000` | `1000` | Synthetic grid spacing ceiling. |
 | `ANALYSIS_MAX_GRID_CELLS` | Default `10000` | `10000` | Hard cap computed before processing starts. |
 | `ANALYSIS_MAX_CONCURRENT_PER_USER` | Default `3`, 1 to 10 | `3` | Analyses queued or running per user at once; submissions beyond it return 409 `LIMIT_EXCEEDED`. Idempotent replays are exempt. |
-| `HEAT_THRESHOLD_MODERATE_C` | Default `30` | `30` | Classification bands: low below moderate, then high, then very high. |
+| `HEAT_THRESHOLD_MODERATE_C` | Default `30` | `30` | Classification bands: low below moderate, then high, then very high. The thresholds used are recorded in each succeeded analysis statistics. |
 | `HEAT_THRESHOLD_HIGH_C` | Default `33` | `33` | Must be greater than the moderate threshold; validated. |
 | `HEAT_THRESHOLD_VERY_HIGH_C` | Default `36` | `36` | Must be greater than the high threshold; validated. |
 
@@ -201,16 +201,18 @@ only when that provider is selected, and is treated as a secret under the rules 
 ### Frontend
 
 Frontend variables are build-time and public. They are documented here so there is
-one catalogue, and mirrored in the Angular environment files
-(`frontend/src/environments/environment.ts` for development builds and
-`environment.production.ts` for production builds, including the Compose
-frontend image). The static frontend does not read them at runtime: changing
-the API origin means editing the production environment file and rebuilding.
+one catalogue. `frontend/scripts/write-environment.mjs` validates them and
+generates `frontend/src/environments/environment.production.ts` plus the nginx
+configuration whose CSP `connect-src` contains the API origin. Compose passes
+them as frontend image build arguments; a host production build reads them from
+the shell environment. The static frontend does not read them at runtime, so
+changing either value requires a rebuild. Do not commit a locally generated
+production environment file for a non-default API origin.
 
 | Variable | Required / default | Example placeholder | Notes |
 | --- | --- | --- | --- |
-| `FRONTEND_API_BASE_URL` | Default `http://localhost:8000/api/v1` | `http://localhost:8000/api/v1` | Must match `API_V1_PREFIX` and the deployed API origin. |
-| `FRONTEND_APP_ENV` | Default `development` | `development` | Mirrors `APP_ENV` for build flavour only. Never used for security decisions. |
+| `FRONTEND_API_BASE_URL` | Default `http://localhost:8000/api/v1` | `http://localhost:8000/api/v1` | Absolute http/https browser-facing API base URL, without credentials, query, or fragment. Must match `API_V1_PREFIX`; its origin is generated into the frontend CSP. |
+| `FRONTEND_APP_ENV` | Default `development` in `.env.example`; `production` when unset for a host production build | `development` | Build flavour only. Never used for security decisions. |
 
 ### Observability and logging
 

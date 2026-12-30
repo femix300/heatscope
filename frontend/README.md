@@ -16,8 +16,11 @@ docker compose run --rm api alembic upgrade head
 docker compose up api worker beat frontend
 ```
 
-Open http://localhost:4200. The browser calls the API at
-http://localhost:8000/api/v1, so the API port must stay published on the host.
+Open http://localhost:4200. With the default `.env`, the browser calls the API
+at http://localhost:8000/api/v1, so the API port must stay published on the host.
+`FRONTEND_API_BASE_URL` and `FRONTEND_APP_ENV` are passed to the frontend image
+as build arguments. Changing them requires rebuilding the frontend image; the
+generated nginx CSP `connect-src` follows the API origin automatically.
 
 ## Run the frontend on the host
 
@@ -55,6 +58,7 @@ npm run lint
 npm run format:check
 npm run typecheck
 npm test
+npm run test:scripts
 npm run build
 npm run check:api
 ```
@@ -72,3 +76,10 @@ The journey registers, logs in, draws an area, submits a clearly labelled
 synthetic analysis, waits for it to succeed, and checks the heatmap,
 statistics, and provenance. CI runs it on a weekly schedule and on manual
 workflow dispatch, not on every pull request.
+
+## Dependency overrides
+
+`package.json` overrides `cross-spawn`, `js-yaml`, and `semver` to patched
+versions because the OpenAPI generator dependency tree otherwise resolved
+versions with high or critical audit findings. Remove an override only when
+`npm audit --audit-level=high` stays clean without it.

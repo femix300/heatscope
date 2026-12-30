@@ -45,8 +45,11 @@ docker compose up api worker beat frontend
 ```
 
 Open the dashboard at `http://localhost:4200`. The API answers at
-`http://localhost:8000/healthz` and `http://localhost:8000/readyz`; the browser
-calls it at `http://localhost:8000/api/v1`, so keep that port published. The
+`http://localhost:8000/healthz` and `http://localhost:8000/readyz`; with the
+default `.env`, the browser calls it at `http://localhost:8000/api/v1`, so keep
+that port published. `FRONTEND_API_BASE_URL` and `FRONTEND_APP_ENV` are
+frontend build-time settings passed through Compose; rebuild the frontend image
+after changing them. The
 `.env.example` defaults use the Compose service hostnames (`db`, `redis`). Generate a real `JWT_SECRET_KEY` for anything beyond
 throwaway local runs; see docs/ENVIRONMENT.md.
 
@@ -74,6 +77,7 @@ cd ../frontend
 npm ci
 npm run lint && npm run format:check && npm run typecheck
 npm test
+npm run test:scripts
 npm run build
 npm run check:api
 ```
