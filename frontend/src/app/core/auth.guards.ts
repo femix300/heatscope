@@ -9,7 +9,13 @@ export const authGuard: CanActivateFn = (_route, state) => {
   if (session.isAuthenticated()) {
     return true;
   }
-  return router.createUrlTree(['/login'], { queryParams: { returnUrl: state.url } });
+  // A transient restore failure is not a logout: flag it so the login page
+  // can offer a retry instead of implying the session is gone.
+  const queryParams: Record<string, string> = { returnUrl: state.url };
+  if (session.restoreUnavailable()) {
+    queryParams['session'] = 'unavailable';
+  }
+  return router.createUrlTree(['/login'], { queryParams });
 };
 
 export const guestGuard: CanActivateFn = () => {

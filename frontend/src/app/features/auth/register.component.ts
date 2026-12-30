@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { finalize } from 'rxjs';
@@ -6,7 +6,14 @@ import { finalize } from 'rxjs';
 import type { RegisterRequest } from '../../api/generated/types.gen';
 import { apiErrorMessage } from '../../core/api-error';
 import { AuthService } from '../../core/auth.service';
-import { applyServerFieldErrors, controlError, trimmedRequired } from './auth-form';
+import {
+  applyServerFieldErrors,
+  clearServerErrors,
+  clearServerErrorsOnEdit,
+  controlError,
+  hasServerErrors,
+  trimmedRequired,
+} from './auth-form';
 
 @Component({
   selector: 'app-register',
@@ -18,6 +25,7 @@ import { applyServerFieldErrors, controlError, trimmedRequired } from './auth-fo
 export class RegisterComponent {
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
+  private readonly destroyRef = inject(DestroyRef);
 
   protected readonly form = new FormGroup({
     displayName: new FormControl('', {
@@ -36,12 +44,18 @@ export class RegisterComponent {
   protected readonly submitting = signal(false);
   protected readonly formError = signal<string | null>(null);
 
+  constructor() {
+    const subscription = clearServerErrorsOnEdit(this.form);
+    this.destroyRef.onDestroy(() => subscription.unsubscribe());
+  }
+
   protected errorFor(controlName: 'displayName' | 'email' | 'password'): string | null {
     return controlError(this.form.controls[controlName]);
   }
 
   protected submit(): void {
     this.formError.set(null);
+    clearServerErrors(this.form);
     if (this.form.invalid) {
       this.form.markAllAsTouched();
       return;
@@ -64,14 +78,24 @@ export class RegisterComponent {
           void this.router.navigate(['/login'], { queryParams: { registered: '1' } });
         },
         error: (error: unknown) => {
-          const unmapped = applyServerFieldErrors(this.form, error, {
-            displayName: 'displayName',
-            email: 'email',
-            password: 'password',
-          });
+          const unmapped = applyServerFieldErrors(
+            this.form,
+            error,
+            {
+              displayName: 'displayName',
+              email: 'email',
+              password: 'password',
+            },
+            'email',
+          );
           this.formError.set(
             unmapped[0] ??
-              apiErrorMessage(error, 'Could not create the account. Check the form and try again.'),
+              (hasServerErrors(this.form)
+                ? null
+                : apiErrorMessage(
+                    error,
+                    'Could not create the account. Check the form and try again.',
+                  )),
           );
         },
       });

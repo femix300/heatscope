@@ -46,6 +46,18 @@ describe('auth guards', () => {
     });
   });
 
+  it('flags a transient restore failure on the login redirect', () => {
+    const { session } = setup(false);
+    session.markRestoreUnavailable(session.epoch());
+    const result = TestBed.runInInjectionContext(() =>
+      authGuard({} as never, { url: '/areas' } as never),
+    );
+    expect(result).toEqual({
+      commands: ['/login'],
+      extras: { queryParams: { returnUrl: '/areas', session: 'unavailable' } },
+    });
+  });
+
   it('allows authenticated users through and away from guest pages', () => {
     setup(true);
     expect(

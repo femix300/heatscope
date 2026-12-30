@@ -34,6 +34,13 @@ export function httpStatus(error: unknown): number | null {
   return error instanceof HttpErrorResponse ? error.status : null;
 }
 
+// Only 401/403 prove the refresh cookie is dead. Network failures, 429,
+// and 5xx say nothing about the session and must not log the user out.
+export function isDefinitiveAuthFailure(error: unknown): boolean {
+  const status = httpStatus(error);
+  return status === 401 || status === 403;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }

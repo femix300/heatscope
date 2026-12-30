@@ -42,21 +42,43 @@ export const authInterceptor: HttpInterceptorFn = (
         return throwError(() => error);
       }
       return auth.refreshSession().pipe(
-        switchMap((token) => {
-          if (!token) {
-            void router.navigate(['/login'], {
-              queryParams: { returnUrl: router.url },
-            });
+        switchMap((outcome) => {
+          if (outcome.status === 'refreshed') {
+            return retry(request, next, outcome.token);
+          }
+          if (outcome.status === 'stale') {
+            // A login or logout superseded the refresh. Retry only if the
+            // newer session is signed in; otherwise it is a real logout.
+            const token = session.accessToken();
+            return token ? retry(request, next, token) : redirectToLogin(router, error);
+          }
+          if (outcome.status === 'transient') {
+            // The cookie may still be valid. Keep the session and the
+            // page (and any unsaved work on it); surface the failure.
             return throwError(() => error);
           }
-          const context = request.context.set(RETRIED, true);
-          const retry = prepare(request.clone({ context }), token);
-          return next(retry);
+          return redirectToLogin(router, error);
         }),
       );
     }),
   );
 };
+
+function retry(
+  request: HttpRequest<unknown>,
+  next: HttpHandlerFn,
+  token: string,
+): Observable<HttpEvent<unknown>> {
+  const context = request.context.set(RETRIED, true);
+  return next(prepare(request.clone({ context }), token));
+}
+
+function redirectToLogin(router: Router, error: unknown): Observable<never> {
+  void router.navigate(['/login'], {
+    queryParams: { returnUrl: router.url },
+  });
+  return throwError(() => error);
+}
 
 function prepare(request: HttpRequest<unknown>, token: string | null): HttpRequest<unknown> {
   const headers: Record<string, string> = {

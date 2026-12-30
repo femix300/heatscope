@@ -22,6 +22,9 @@
       </button>
     </div>
   </header>
+  @if (logoutError(); as message) {
+    <p class="alert alert-error logout-error" role="alert">{{ message }}</p>
+  }
 }
 <main>
   <router-outlet />

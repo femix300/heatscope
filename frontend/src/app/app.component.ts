@@ -18,6 +18,7 @@ export class App {
   protected readonly user = this.auth.user;
   protected readonly isAuthenticated = this.auth.isAuthenticated;
   protected readonly loggingOut = signal(false);
+  protected readonly logoutError = signal<string | null>(null);
   protected readonly displayName = computed(
     () => this.user()?.displayName ?? this.user()?.email ?? '',
   );
@@ -27,11 +28,19 @@ export class App {
       return;
     }
     this.loggingOut.set(true);
+    this.logoutError.set(null);
     this.auth
       .logout()
       .pipe(finalize(() => this.loggingOut.set(false)))
-      .subscribe(() => {
-        void this.router.navigate(['/login']);
+      .subscribe({
+        next: () => {
+          void this.router.navigate(['/login']);
+        },
+        // Stay signed in and say so: navigating to login would imply the
+        // server session ended when it may still be valid.
+        error: () => {
+          this.logoutError.set('Could not log out. You are still signed in; try again.');
+        },
       });
   }
 }

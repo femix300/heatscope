@@ -5,13 +5,13 @@ import { Router } from '@angular/router';
 import { firstValueFrom, of } from 'rxjs';
 
 import { environment } from '../../environments/environment';
-import { AuthService } from './auth.service';
+import { AuthService, RefreshOutcome } from './auth.service';
 import { authInterceptor } from './auth.interceptor';
 import { SessionStore } from './session-store';
 
-function setup(refreshToken: string | null = 'new-token') {
+function setup(outcome: RefreshOutcome = { status: 'refreshed', token: 'new-token' }) {
   const auth = {
-    refreshSession: vi.fn(() => of(refreshToken)),
+    refreshSession: vi.fn(() => of(outcome)),
     clearSession: vi.fn(),
   };
   const router = { navigate: vi.fn(() => Promise.resolve(true)), url: '/areas' };
@@ -40,6 +40,7 @@ function setup(refreshToken: string | null = 'new-token') {
   return {
     auth,
     router,
+    session,
     http: TestBed.inject(HttpClient),
     controller: TestBed.inject(HttpTestingController),
   };
@@ -99,8 +100,49 @@ describe('authInterceptor', () => {
     expect(auth.refreshSession).not.toHaveBeenCalled();
   });
 
-  it('redirects to login when refresh cannot restore the session', async () => {
-    const { router, http, controller } = setup(null);
+  it('redirects to login when the refresh session is dead', async () => {
+    const { router, http, controller } = setup({ status: 'dead' });
+    const result = firstValueFrom(http.get(`${environment.apiBaseUrl}/areas`));
+    controller
+      .expectOne(`${environment.apiBaseUrl}/areas`)
+      .flush({}, { status: 401, statusText: 'Unauthorized' });
+    await expect(result).rejects.toMatchObject({ status: 401 });
+    expect(router.navigate).toHaveBeenCalledWith(['/login'], {
+      queryParams: { returnUrl: '/areas' },
+    });
+  });
+
+  it('keeps the session and page when refresh fails transiently', async () => {
+    const { router, session, http, controller } = setup({
+      status: 'transient',
+      error: new Error('network down'),
+    });
+    const result = firstValueFrom(http.get(`${environment.apiBaseUrl}/areas`));
+    controller
+      .expectOne(`${environment.apiBaseUrl}/areas`)
+      .flush({}, { status: 401, statusText: 'Unauthorized' });
+    await expect(result).rejects.toMatchObject({ status: 401 });
+    expect(router.navigate).not.toHaveBeenCalled();
+    expect(session.accessToken()).toBe('old-token');
+    expect(session.user()?.email).toBe('ada@example.com');
+  });
+
+  it('retries with the newer session token when refresh was superseded', async () => {
+    const { router, http, controller } = setup({ status: 'stale' });
+    const result = firstValueFrom(http.get(`${environment.apiBaseUrl}/areas`));
+    controller
+      .expectOne(`${environment.apiBaseUrl}/areas`)
+      .flush({}, { status: 401, statusText: 'Unauthorized' });
+    const retry = controller.expectOne(`${environment.apiBaseUrl}/areas`);
+    expect(retry.request.headers.get('Authorization')).toBe('Bearer old-token');
+    retry.flush({ ok: true });
+    await expect(result).resolves.toEqual({ ok: true });
+    expect(router.navigate).not.toHaveBeenCalled();
+  });
+
+  it('redirects when refresh was superseded by a logout', async () => {
+    const { router, session, http, controller } = setup({ status: 'stale' });
+    session.clear();
     const result = firstValueFrom(http.get(`${environment.apiBaseUrl}/areas`));
     controller
       .expectOne(`${environment.apiBaseUrl}/areas`)

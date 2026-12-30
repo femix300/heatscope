@@ -25,6 +25,22 @@
         Account created. Log in to continue; registration does not sign you in automatically.
       </p>
     }
+    @if (sessionUnavailable()) {
+      <div class="alert alert-warning" role="status">
+        <p>
+          We could not check whether you are still signed in. Your session may still be valid, so
+          try again before logging in.
+        </p>
+        <button
+          type="button"
+          class="button button-secondary"
+          [disabled]="retryingRestore()"
+          (click)="retryRestore()"
+        >
+          {{ retryingRestore() ? 'Checking...' : 'Try again' }}
+        </button>
+      </div>
+    }
     @if (formError(); as message) {
       <p class="alert alert-error" role="alert">{{ message }}</p>
     }
