@@ -1,5 +1,11 @@
 FROM python:3.12-slim
 
+# The free Render portfolio deployment runs an ephemeral Redis in this
+# container; local Compose still uses its separate Redis service.
+RUN apt-get update \
+    && apt-get install --yes --no-install-recommends redis-server \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY --from=ghcr.io/astral-sh/uv:0.14.0 /uv /uvx /bin/
 
 ENV UV_COMPILE_BYTECODE=1 \

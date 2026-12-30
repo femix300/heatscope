@@ -67,15 +67,17 @@ uv run uvicorn app.main:create_app --factory --reload --port 8000
 
 ## Portfolio deployment
 
-`render.yaml` defines the free Render deployment: one Docker web service, one
-Render Postgres database, and one Render Key Value instance. Render has no free
-background-worker instance, so the portfolio deployment runs Celery worker and
-Beat inside the web container after applying Alembic migrations. That keeps the
-demo free, but it is not a production topology: the web service spins down when
-idle, scheduled work only runs while it is awake, free Key Value has no
-persistence, and free Postgres expires after 30 days. Split worker and Beat into
-paid services and use paid database/Key Value plans before relying on HeatScope
-for real users or durable data.
+`render.yaml` defines the free Render deployment: one Docker web service and
+one Render Postgres database. Render has no free background-worker instance,
+and a workspace gets one free Key Value instance, so the portfolio deployment
+runs Celery worker, Beat, and an ephemeral Redis inside the web container after
+applying Alembic migrations. That keeps the demo free, but it is not a
+production topology: the web service spins down when idle, scheduled work only
+runs while it is awake, broker/cache state resets on restart, and free Postgres
+expires after 30 days. Postgres remains the source of truth, and the Beat
+sweeper re-enqueues queued analyses after a restart. Split worker and Beat into
+paid services with paid database and managed Redis plans before relying on
+HeatScope for real users or durable data.
 
 The frontend is deployed separately on Vercel. Its build-time
 `FRONTEND_API_BASE_URL` must point at the Render API, and the Render

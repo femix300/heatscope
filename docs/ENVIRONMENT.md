@@ -267,19 +267,22 @@ database.
 ## Render free portfolio deployment
 
 `render.yaml` is the source of truth for the free portfolio deployment. It wires
-`DATABASE_URL` from Render Postgres, `REDIS_URL` from Render Key Value, and a
-Render-generated `JWT_SECRET_KEY`; no secret values are committed. The web
+`DATABASE_URL` from Render Postgres, points `REDIS_URL` at the ephemeral Redis
+process in the web container, and generates `JWT_SECRET_KEY` on Render; no
+secret values are committed. The web
 service runs with `APP_ENV=production`, JSON logs, secure cross-site refresh
 cookies (`COOKIE_SAMESITE=none`), one trusted proxy hop, small database pools,
 and Celery concurrency of one. CORS is restricted to the deployed Vercel
 origins plus localhost for local frontend testing.
 
-Render has no free background-worker instance. The free deployment therefore
-runs Celery worker and Beat in the web container after migrations. This is a
-portfolio cost trade-off, not the production shape: idle spin-down pauses
-scheduled work, free Key Value drops data on restart, and free Postgres expires
-after 30 days. A production deployment splits API, worker, and Beat, and uses
-paid database and Key Value plans with persistence and backups.
+Render has no free background-worker instance, and a workspace gets one free
+Key Value instance. The free deployment therefore runs Celery worker, Beat, and
+ephemeral Redis in the web container after migrations. This is a portfolio cost
+trade-off, not the production shape: idle spin-down pauses scheduled work,
+broker/cache state resets on restart, and free Postgres expires after 30 days.
+Postgres remains the source of truth, and the Beat sweeper re-enqueues queued
+analyses after a restart. A production deployment splits API, worker, and Beat,
+and uses paid database and managed Redis plans with persistence and backups.
 
 ## Docker Compose handling
 

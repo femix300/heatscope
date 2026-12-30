@@ -191,6 +191,7 @@ jobs:
         run: docker compose build api frontend
       - name: Smoke check the stack
         run: |
+          docker compose run --rm --no-deps api sh -c 'redis-server --version && redis-cli --version'
           docker compose up -d db redis
           docker compose run --rm api alembic upgrade head
           docker compose up -d api frontend

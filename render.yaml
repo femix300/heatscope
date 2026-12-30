@@ -1,14 +1,16 @@
 # HeatScope portfolio deployment on Render free instances.
 # Resource names (keep wiring references in sync):
 #   database: heatscope-db
-#   key value: heatscope-redis
 #   web: heatscope-api
 #
-# Render has no free background-worker instance, so the free portfolio
-# deployment runs Celery worker and Beat inside the web container. This is a
-# deliberate cost trade-off: the service spins down when idle, and scheduled
-# work only runs while it is awake. Split worker and Beat into paid services
-# before treating this as a production deployment.
+# Render has no free background-worker instance, and a workspace gets one
+# free Key Value instance, so the free portfolio deployment runs Celery
+# worker, Beat, and an ephemeral Redis inside the web container. This is a
+# deliberate cost trade-off: the service spins down when idle, scheduled work
+# only runs while it is awake, and broker/cache state resets on restart.
+# Postgres remains the source of truth and the Beat sweeper re-enqueues queued
+# analyses after a restart. Split worker and Beat into paid services with
+# managed Redis before treating this as a production deployment.
 
 databases:
   - name: heatscope-db
@@ -100,14 +102,6 @@ envVarGroups:
         value: X-Request-Id
 
 services:
-  - type: keyvalue
-    name: heatscope-redis
-    plan: free
-    region: frankfurt
-    ipAllowList: []
-    maxmemoryPolicy: noeviction
-    persistenceMode: "off"
-
   - type: web
     name: heatscope-api
     runtime: docker
@@ -118,17 +112,26 @@ services:
     dockerfilePath: ./Dockerfile
     dockerContext: .
     dockerCommand: >-
-      bash -c "alembic upgrade head || exit $?;
+      bash -c "redis-server --bind 127.0.0.1 --protected-mode yes
+      --port 6379 --save '' --appendonly no --dir /tmp
+      --maxmemory 64mb --maxmemory-policy noeviction &
+      redis_pid=$!;
+      for attempt in $(seq 1 30); do
+      redis-cli ping >/dev/null 2>&1 && break;
+      sleep 1;
+      done;
+      redis-cli ping >/dev/null || exit 1;
+      alembic upgrade head || exit $?;
       celery -A app.workers.celery_app:celery_app worker --beat
       --loglevel=info --concurrency=1 &
       worker_pid=$!;
       uvicorn app.main:create_app --factory --host 0.0.0.0
       --port ${PORT:-8000} &
       api_pid=$!;
-      trap 'kill $worker_pid $api_pid' TERM INT;
-      wait -n $worker_pid $api_pid;
+      trap 'kill $redis_pid $worker_pid $api_pid' TERM INT;
+      wait -n $redis_pid $worker_pid $api_pid;
       status=$?;
-      kill $worker_pid $api_pid 2>/dev/null || true;
+      kill $redis_pid $worker_pid $api_pid 2>/dev/null || true;
       exit $status"
     healthCheckPath: /healthz
     autoDeployTrigger: checksPass
@@ -143,9 +146,6 @@ services:
           name: heatscope-db
           property: connectionString
       - key: REDIS_URL
-        fromService:
-          name: heatscope-redis
-          type: keyvalue
-          property: connectionString
+        value: redis://127.0.0.1:6379/0
       - key: JWT_SECRET_KEY
         generateValue: true
