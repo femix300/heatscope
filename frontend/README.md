@@ -30,12 +30,11 @@ leaving the global stylesheet on print media and the form controls unstyled.
 `vercel.json` prepares this directory as the Vercel project root: frozen npm
 install, production Angular build, `dist/frontend/browser` output, SPA
 rewrites, and the same security headers as the nginx image. This deploys the
-frontend only. The API base URL is still build-time configuration through
-`FRONTEND_API_BASE_URL`; with the default value the deployed page calls
-`http://localhost:8000/api/v1`, so it is useful for inspecting the UI and
-browser errors but is not a public full-stack deployment. A public preview
-needs a deployed API, matching backend CORS origin, and cookie settings for
-the deployed domains.
+frontend only. The API base URL is build-time configuration through
+`FRONTEND_API_BASE_URL`; the portfolio deployment sets it to
+`https://heatscope-api.onrender.com/api/v1`, and `vercel.json` allows that API
+origin in the CSP `connect-src`. The Render backend CORS origins and secure
+cross-site refresh-cookie settings must match the deployed Vercel domains.
 
 ## Run the frontend on the host
 
