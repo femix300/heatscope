@@ -16,7 +16,7 @@ ENV FRONTEND_API_BASE_URL=$FRONTEND_API_BASE_URL
 ENV FRONTEND_APP_ENV=$FRONTEND_APP_ENV
 RUN node scripts/write-environment.mjs && npm run build
 
-FROM nginxinc/nginx-unprivileged:1.29-alpine
+FROM nginxinc/nginx-unprivileged:1.31-alpine
 
 COPY --from=build /app/nginx.generated.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/dist/frontend/browser /usr/share/nginx/html
