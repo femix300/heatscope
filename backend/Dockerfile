@@ -1,4 +1,4 @@
-FROM python:3.12-slim
+FROM python:3.15-slim
 
 # The free Render portfolio deployment runs an ephemeral Redis in this
 # container; local Compose still uses its separate Redis service.
