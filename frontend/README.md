@@ -25,6 +25,18 @@ Critical CSS inlining is disabled in the production build because Angular's
 generated inline script would be blocked by the CSP `script-src 'self'`,
 leaving the global stylesheet on print media and the form controls unstyled.
 
+## Vercel preview
+
+`vercel.json` prepares this directory as the Vercel project root: frozen npm
+install, production Angular build, `dist/frontend/browser` output, SPA
+rewrites, and the same security headers as the nginx image. This deploys the
+frontend only. The API base URL is still build-time configuration through
+`FRONTEND_API_BASE_URL`; with the default value the deployed page calls
+`http://localhost:8000/api/v1`, so it is useful for inspecting the UI and
+browser errors but is not a public full-stack deployment. A public preview
+needs a deployed API, matching backend CORS origin, and cookie settings for
+the deployed domains.
+
 ## Run the frontend on the host
 
 Use the Node version in the repository `.nvmrc` and the npm version in
