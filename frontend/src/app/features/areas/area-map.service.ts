@@ -1,6 +1,7 @@
 import { Injectable } from '@angular/core';
 
 import type { AreaResponse } from '../../api/generated/types.gen';
+import { loadLeaflet, type Leaflet } from '../../core/leaflet';
 import type { LatLngVertex } from './polygon-drawing';
 
 export interface PreviewMapHandle {
@@ -25,8 +26,6 @@ export interface DrawingMapHandle {
   fitToVertices(vertices: readonly LatLngVertex[]): void;
   remove(): void;
 }
-
-type Leaflet = typeof import('leaflet');
 
 const LAGOS: [number, number] = [6.5244, 3.3792];
 const OSM_TILE_URL = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
@@ -141,13 +140,6 @@ export class AreaMapService {
       },
     };
   }
-}
-
-async function loadLeaflet(): Promise<Leaflet> {
-  // Dynamic import keeps Leaflet out of unit tests, which stub this service.
-  const leafletModule = await import('leaflet');
-  const withDefault = leafletModule as { default?: Leaflet };
-  return withDefault.default ?? leafletModule;
 }
 
 function createBaseMap(L: Leaflet, element: HTMLElement): ReturnType<Leaflet['map']> {

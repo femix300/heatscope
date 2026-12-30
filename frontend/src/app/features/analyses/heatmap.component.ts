@@ -11,8 +11,9 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import type * as Leaflet from 'leaflet';
+import type { GeoJSON, Map as LeafletMap } from 'leaflet';
 
+import { loadLeaflet, type Leaflet } from '../../core/leaflet';
 import type {
   CellProperties,
   DataMode,
@@ -121,9 +122,9 @@ export class AnalysisHeatmapComponent implements AfterViewInit {
       `Heatmap of ${this.heatmap().features.length} grid cells coloured by heat band. ${this.note()} A table with the same results follows the map.`,
   );
 
-  private leaflet: typeof Leaflet | null = null;
-  private map: Leaflet.Map | null = null;
-  private layer: Leaflet.GeoJSON<CellProperties> | null = null;
+  private leaflet: Leaflet | null = null;
+  private map: LeafletMap | null = null;
+  private layer: GeoJSON<CellProperties> | null = null;
   private viewReady = false;
   private destroyed = false;
 
@@ -154,7 +155,7 @@ export class AnalysisHeatmapComponent implements AfterViewInit {
     try {
       // Dynamic import keeps Leaflet out of the initial bundle and lets the
       // component degrade to its legend and table where maps cannot run.
-      this.leaflet ??= await import('leaflet');
+      this.leaflet ??= await loadLeaflet();
       if (this.destroyed) {
         return;
       }
@@ -190,7 +191,7 @@ export class AnalysisHeatmapComponent implements AfterViewInit {
     }
   }
 
-  private createMap(L: typeof Leaflet): Leaflet.Map {
+  private createMap(L: Leaflet): LeafletMap {
     const map = L.map(this.mapContainer().nativeElement, { scrollWheelZoom: false });
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       attribution:
