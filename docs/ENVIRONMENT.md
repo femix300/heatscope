@@ -81,7 +81,7 @@ because they are not real credentials.
 
 | Variable | Required / default | Example placeholder | Notes |
 | --- | --- | --- | --- |
-| `DATABASE_URL` | Required | `postgresql+asyncpg://heatscope:heatscope@localhost:5432/heatscope` | SQLAlchemy async URL. Credentials in the placeholder are local-only and must not be reused anywhere real. |
+| `DATABASE_URL` | Required | `postgresql+asyncpg://heatscope:heatscope@localhost:5432/heatscope` | SQLAlchemy async URL. Managed-provider `postgres://` and `postgresql://` URLs are normalised to `postgresql+asyncpg://` at startup. Credentials in the placeholder are local-only and must not be reused anywhere real. |
 | `TEST_DATABASE_URL` | Required in test | `postgresql+asyncpg://heatscope:heatscope@localhost:5432/heatscope_test` | Separate database. The test suite refuses to run if this resolves to the same database as `DATABASE_URL`. |
 | `DATABASE_POOL_SIZE` | Default `5` | `5` | Per-process pool. Worker and API each have their own. |
 | `DATABASE_MAX_OVERFLOW` | Default `10` | `10` | Bounded; unbounded pools hide leaks. |
@@ -263,6 +263,23 @@ production environment file for a non-default API origin.
 Tests never point at production or development data. The suite checks the test
 database name before running migrations and aborts if it does not look like a test
 database.
+
+## Render free portfolio deployment
+
+`render.yaml` is the source of truth for the free portfolio deployment. It wires
+`DATABASE_URL` from Render Postgres, `REDIS_URL` from Render Key Value, and a
+Render-generated `JWT_SECRET_KEY`; no secret values are committed. The web
+service runs with `APP_ENV=production`, JSON logs, secure cross-site refresh
+cookies (`COOKIE_SAMESITE=none`), one trusted proxy hop, small database pools,
+and Celery concurrency of one. CORS is restricted to the deployed Vercel
+origins plus localhost for local frontend testing.
+
+Render has no free background-worker instance. The free deployment therefore
+runs Celery worker and Beat in the web container after migrations. This is a
+portfolio cost trade-off, not the production shape: idle spin-down pauses
+scheduled work, free Key Value drops data on restart, and free Postgres expires
+after 30 days. A production deployment splits API, worker, and Beat, and uses
+paid database and Key Value plans with persistence and backups.
 
 ## Docker Compose handling
 

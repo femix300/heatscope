@@ -212,8 +212,16 @@ class Settings(BaseSettings):
     @field_validator("database_url", "test_database_url")
     @classmethod
     def validate_database_url(cls, value: str | None) -> str | None:
-        if value is not None and not value.startswith("postgresql+asyncpg://"):
-            raise ValueError("database URLs must use the postgresql+asyncpg scheme")
+        if value is None:
+            return value
+        # Managed Postgres providers commonly inject postgres:// or
+        # postgresql:// URLs. Normalise those to the async driver this app
+        # uses instead of forcing operators to rewrite provider secrets.
+        for prefix in ("postgres://", "postgresql://"):
+            if value.startswith(prefix):
+                return "postgresql+asyncpg://" + value.removeprefix(prefix)
+        if not value.startswith("postgresql+asyncpg://"):
+            raise ValueError("database URLs must use postgres, postgresql, or postgresql+asyncpg")
         return value
 
     @field_validator("redis_url", "celery_broker_url", "celery_result_backend")
