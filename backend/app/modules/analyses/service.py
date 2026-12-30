@@ -690,6 +690,12 @@ class AnalysisService:
             "maxCelsius": round(max(cell.max_celsius for cell in cells), 4),
             "cellCount": len(cells),
             "bandCounts": band_counts,
+            # Recorded so the legend stays truthful if thresholds are tuned later.
+            "heatThresholds": {
+                "moderateCelsius": self._config.thresholds.moderate_celsius,
+                "highCelsius": self._config.thresholds.high_celsius,
+                "veryHighCelsius": self._config.thresholds.very_high_celsius,
+            },
         }
         provenance_payload = _provenance_payload(
             provenance, analysis.resolution_meters, observation_count

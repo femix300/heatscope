@@ -12,6 +12,7 @@ const statistics: AnalysisStatistics = {
   maxCelsius: 37.9,
   cellCount: 42,
   bandCounts: { low: 5, moderate: 12, high: 17, veryHigh: 8 },
+  heatThresholds: { moderateCelsius: 30, highCelsius: 33, veryHighCelsius: 36 },
 };
 
 describe('bandCountData', () => {
@@ -42,6 +43,53 @@ describe('chart options', () => {
 
     const temperature = temperatureOption(statistics, 'synthetic');
     expect(JSON.stringify(temperature)).toContain('Synthetic data');
+  });
+
+  it('labels bands with the recorded thresholds, including tuned ones', () => {
+    const tuned: AnalysisStatistics = {
+      ...statistics,
+      heatThresholds: { moderateCelsius: 28.5, highCelsius: 31.25, veryHighCelsius: 34 },
+    };
+    expect(bandCountData(tuned).map((datum) => datum.threshold)).toEqual([
+      'below 28.5 °C',
+      '28.5 °C to below 31.25 °C',
+      '31.25 °C to below 34 °C',
+      '34 °C and above',
+    ]);
+    expect(JSON.stringify(bandCountsOption(tuned, 'real'))).toContain('34 °C and above');
+  });
+
+  it('says thresholds were not recorded for older analyses instead of inventing them', () => {
+    const older: AnalysisStatistics = { ...statistics, heatThresholds: null };
+    expect(
+      bandCountData(older).every((datum) => datum.threshold === 'thresholds not recorded'),
+    ).toBe(true);
+  });
+
+  it('starts the temperature axis at zero instead of truncating it', () => {
+    const option = temperatureOption(statistics, 'real');
+    expect(option['yAxis']).toMatchObject({ scale: false, min: 0 });
+  });
+
+  it('extends the temperature axis below zero only when the data does', () => {
+    const cold: AnalysisStatistics = {
+      ...statistics,
+      minCelsius: -4.2,
+      meanCelsius: -1.5,
+      maxCelsius: 2.3,
+    };
+    expect(temperatureOption(cold, 'real')['yAxis']).toMatchObject({
+      scale: false,
+      min: -5,
+      max: 3,
+    });
+    const belowZero: AnalysisStatistics = {
+      ...statistics,
+      minCelsius: -9.5,
+      meanCelsius: -6,
+      maxCelsius: -2.1,
+    };
+    expect(temperatureOption(belowZero, 'real')['yAxis']).toMatchObject({ min: -10, max: 0 });
   });
 
   it('does not claim synthetic content for real data', () => {

@@ -217,6 +217,10 @@ export type AnalysisStatistics = {
      */
     cellCount: number;
     /**
+     * Heat-band thresholds in force when this analysis was classified. Null only on analyses completed before thresholds were recorded; clients must not assume the current configured defaults for those.
+     */
+    heatThresholds?: HeatThresholds | null;
+    /**
      * Maxcelsius
      *
      * Maximum of the per-cell maxima, Celsius. Synthetic and hybrid cells include the labelled synthetic offset, so this is not necessarily a directly observed hourly value.
@@ -680,6 +684,36 @@ export type ErrorEnvelope = {
  * HeatBand
  */
 export type HeatBand = 'low' | 'moderate' | 'high' | 'very_high';
+
+/**
+ * HeatThresholds
+ *
+ * Band edges in force when an analysis was classified.
+ *
+ * Recorded with the statistics so results stay truthful if the configured
+ * thresholds are tuned later. Edges are inclusive at the bottom: a cell
+ * mean equal to moderate_celsius is moderate, not low.
+ */
+export type HeatThresholds = {
+    /**
+     * Highcelsius
+     *
+     * Cell means at or above this are at least high.
+     */
+    highCelsius: number;
+    /**
+     * Moderatecelsius
+     *
+     * Cell means at or above this are at least moderate; below it, low.
+     */
+    moderateCelsius: number;
+    /**
+     * Veryhighcelsius
+     *
+     * Cell means at or above this are very high.
+     */
+    veryHighCelsius: number;
+};
 
 /**
  * HeatmapFeatureCollection

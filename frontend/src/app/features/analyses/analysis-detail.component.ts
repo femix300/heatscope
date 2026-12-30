@@ -102,7 +102,7 @@ import { ResultsChartsComponent } from './results-charts.component';
           <p class="muted" aria-live="polite">
             Status: {{ statusLabel(current.status) }} · stage:
             {{ stageLabel(current.stage) }}
-            @if (!isTerminal(current)) {
+            @if (!isTerminal(current) && !pollStopped()) {
               · checking for updates every few seconds
             }
           </p>
@@ -207,6 +207,7 @@ import { ResultsChartsComponent } from './results-charts.component';
                 [heatmap]="result.heatmap"
                 [dataMode]="result.dataMode"
                 [containsSynthetic]="result.provenance.containsSynthetic"
+                [heatThresholds]="result.statistics.heatThresholds ?? null"
               />
 
               <h3>Charts</h3>
@@ -220,6 +221,12 @@ import { ResultsChartsComponent } from './results-charts.component';
                 {{ formatNumber(result.statistics.maxCelsius) }} °C.
                 {{ dataModeLabel(result.dataMode) }}.
               </p>
+              @if (!result.statistics.heatThresholds) {
+                <p class="muted">
+                  Heat-band thresholds were not recorded for this older analysis, so the table lists
+                  bands by name without numeric thresholds.
+                </p>
+              }
               <div class="table-wrap">
                 <table>
                   <caption>
@@ -408,6 +415,7 @@ export class AnalysisDetailComponent implements OnInit {
   protected readonly loading = signal(true);
   protected readonly error = signal<string | null>(null);
   protected readonly pollError = signal<string | null>(null);
+  protected readonly pollStopped = signal(false);
   protected readonly analysis = signal<AnalysisResponse | null>(null);
   protected readonly resultsLoading = signal(false);
   protected readonly resultsError = signal<string | null>(null);
@@ -448,6 +456,7 @@ export class AnalysisDetailComponent implements OnInit {
     this.loading.set(true);
     this.error.set(null);
     this.pollError.set(null);
+    this.pollStopped.set(false);
     this.polling = pollAnalysis(() => this.analysesApi.get(this.analysisId()), {
       onPollError: () => {
         this.pollError.set(
@@ -466,8 +475,18 @@ export class AnalysisDetailComponent implements OnInit {
           }
         },
         error: (error: unknown) => {
-          this.error.set(apiErrorMessage(error, 'Could not load this analysis. Try again.'));
           this.loading.set(false);
+          if (this.analysis()) {
+            // A permanent failure after a successful load: keep the last
+            // known status visible, labelled stale, instead of replacing
+            // it with a bare error page.
+            this.pollStopped.set(true);
+            this.pollError.set(
+              `Status checks stopped: ${apiErrorMessage(error, 'the analysis could not be loaded.')} The status below may be out of date. Reload the page to try again.`,
+            );
+          } else {
+            this.error.set(apiErrorMessage(error, 'Could not load this analysis. Try again.'));
+          }
         },
       });
   }

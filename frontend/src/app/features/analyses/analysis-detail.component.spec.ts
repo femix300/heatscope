@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { of } from 'rxjs';
+import { HttpErrorResponse } from '@angular/common/http';
+import { Observable, of, throwError } from 'rxjs';
 
 import type { AnalysisResponse, AnalysisResultsResponse } from '../../api/generated/types.gen';
 import { AnalysesApiService } from '../../core/api/analyses-api.service';
@@ -35,6 +36,7 @@ const results: AnalysisResultsResponse = {
     maxCelsius: 37.9,
     cellCount: 42,
     bandCounts: { low: 5, moderate: 12, high: 17, veryHigh: 8 },
+    heatThresholds: { moderateCelsius: 30, highCelsius: 33, veryHighCelsius: 36 },
   },
   provenance: {
     provider: 'open-meteo',
@@ -85,6 +87,36 @@ const results: AnalysisResultsResponse = {
   },
 };
 
+beforeAll(() => {
+  // jsdom has no canvas 2d context, so ECharts animation frames throw
+  // uncaught errors once a test runs long enough for them to fire. A
+  // no-op context lets the charts render harmlessly; assertions here are
+  // about text, not pixels.
+  const gradient = { addColorStop: () => undefined };
+  const context = new Proxy<Record<string, unknown>>(
+    {},
+    {
+      get: (_target, property) => {
+        if (property === 'measureText') {
+          return () => ({ width: 0 });
+        }
+        if (
+          property === 'createLinearGradient' ||
+          property === 'createRadialGradient' ||
+          property === 'createPattern'
+        ) {
+          return () => gradient;
+        }
+        return () => undefined;
+      },
+      set: () => true,
+    },
+  );
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
+    context as unknown as CanvasRenderingContext2D,
+  );
+});
+
 async function renderDetail(analysis: AnalysisResponse) {
   TestBed.resetTestingModule();
   const api = {
@@ -106,7 +138,7 @@ async function renderDetail(analysis: AnalysisResponse) {
 
 describe('AnalysisDetailComponent', () => {
   it('shows the hybrid banner, statistics, band counts, and provenance', async () => {
-    const { api, element } = await renderDetail(succeeded);
+    const { fixture, api, element } = await renderDetail(succeeded);
     const text = element.textContent ?? '';
     expect(text).toContain('Hybrid data.');
     expect(text).toContain('area-weighted');
@@ -117,8 +149,11 @@ describe('AnalysisDetailComponent', () => {
     expect(text).toContain('Synthetic seed');
     expect(text).toContain('1234');
     expect(text).toContain('Heat bands by cell mean temperature');
+    expect(text).toContain('33 °C to below 36 °C');
+    expect(text).not.toContain('thresholds were not recorded');
     expect(api.results).toHaveBeenCalledTimes(1);
     expect(api.get).toHaveBeenCalledTimes(1);
+    fixture.destroy();
   });
 
   it('shows the safe failure message and does not fetch results', async () => {
@@ -129,10 +164,74 @@ describe('AnalysisDetailComponent', () => {
       errorCode: 'PROVIDER_UNAVAILABLE',
       errorMessage: 'The weather provider could not be reached.',
     };
-    const { api, element } = await renderDetail(failed);
+    const { fixture, api, element } = await renderDetail(failed);
     const text = element.textContent ?? '';
     expect(text).toContain('This analysis failed.');
     expect(text).toContain('The weather provider could not be reached.');
     expect(api.results).not.toHaveBeenCalled();
+    fixture.destroy();
+  });
+
+  it('shows bands by name only when thresholds were not recorded', async () => {
+    TestBed.resetTestingModule();
+    const olderResults: AnalysisResultsResponse = {
+      ...results,
+      statistics: { ...results.statistics, heatThresholds: null },
+    };
+    const api = {
+      get: vi.fn(() => of(succeeded)),
+      results: vi.fn(() => of(olderResults)),
+    };
+    await TestBed.configureTestingModule({
+      imports: [AnalysisDetailComponent],
+      providers: [provideRouter([]), { provide: AnalysesApiService, useValue: api }],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(AnalysisDetailComponent);
+    fixture.componentRef.setInput('analysisId', succeeded.id);
+    fixture.detectChanges();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    fixture.detectChanges();
+    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+    expect(text).toContain('thresholds were not recorded for this older analysis');
+    expect(text).toContain('thresholds not recorded');
+    expect(text).not.toContain('33 °C to below 36 °C');
+    fixture.destroy();
+  });
+
+  it('keeps the last known status, labelled stale, when polling fails permanently', async () => {
+    TestBed.resetTestingModule();
+    const running: AnalysisResponse = { ...succeeded, status: 'running', stage: 'fetching' };
+    let calls = 0;
+    const api = {
+      get: vi.fn((): Observable<AnalysisResponse> => {
+        calls += 1;
+        return calls === 1 ? of(running) : throwError(() => new HttpErrorResponse({ status: 404 }));
+      }),
+      results: vi.fn(() => of(results)),
+    };
+    await TestBed.configureTestingModule({
+      imports: [AnalysisDetailComponent],
+      providers: [provideRouter([]), { provide: AnalysesApiService, useValue: api }],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(AnalysisDetailComponent);
+    fixture.componentRef.setInput('analysisId', running.id);
+    fixture.detectChanges();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).textContent ?? '').toContain(
+      'checking for updates',
+    );
+    // Real timers: the next poll is due one interval (2s) after the first
+    // response and fails permanently. Fake timers would flush chart
+    // animation frames from earlier tests into jsdom's canvas.
+    await new Promise((resolve) => setTimeout(resolve, 2200));
+    fixture.detectChanges();
+    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+    expect(text).toContain('Status checks stopped');
+    expect(text).toContain('may be out of date');
+    expect(text).not.toContain('checking for updates');
+    expect(text).not.toContain('Could not load this analysis');
+    expect(calls).toBe(2);
+    fixture.destroy();
   });
 });

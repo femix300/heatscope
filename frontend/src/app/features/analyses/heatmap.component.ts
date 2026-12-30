@@ -16,6 +16,7 @@ import type * as Leaflet from 'leaflet';
 import type {
   CellProperties,
   DataMode,
+  HeatThresholds,
   HeatmapFeatureCollection,
 } from '../../api/generated/types.gen';
 import { cellPopupLines, cellStyle, heatmapLegend, syntheticNote } from './heatmap';
@@ -32,13 +33,22 @@ import { cellPopupLines, cellStyle, heatmapLegend, syntheticNote } from './heatm
       <figcaption class="legend">
         <h3>Heat bands by cell mean temperature</h3>
         <ul>
-          @for (entry of legend; track entry.band) {
+          @for (entry of legend(); track entry.band) {
             <li>
               <span class="swatch" [style.background]="entry.color" aria-hidden="true"></span>
-              <strong>{{ entry.label }}</strong> {{ entry.threshold }}
+              <strong>{{ entry.label }}</strong>
+              @if (entry.threshold) {
+                {{ entry.threshold }}
+              }
             </li>
           }
         </ul>
+        @if (!heatThresholds()) {
+          <p class="synthetic-note">
+            Heat-band thresholds were not recorded for this older analysis, so bands are shown by
+            name only.
+          </p>
+        }
         <p class="synthetic-note">{{ note() }}</p>
         <p class="hint">Select a cell on the map for its mean, minimum, maximum, and area.</p>
       </figcaption>
@@ -96,11 +106,12 @@ export class AnalysisHeatmapComponent implements AfterViewInit {
   readonly heatmap = input.required<HeatmapFeatureCollection>();
   readonly dataMode = input.required<DataMode>();
   readonly containsSynthetic = input.required<boolean>();
+  readonly heatThresholds = input<HeatThresholds | null>(null);
 
   private readonly destroyRef = inject(DestroyRef);
   private readonly mapContainer = viewChild.required<ElementRef<HTMLElement>>('mapContainer');
 
-  protected readonly legend = heatmapLegend();
+  protected readonly legend = computed(() => heatmapLegend(this.heatThresholds()));
   protected readonly mapError = signal<string | null>(null);
   protected readonly note = computed(() =>
     syntheticNote(this.dataMode(), this.containsSynthetic()),
@@ -121,6 +132,7 @@ export class AnalysisHeatmapComponent implements AfterViewInit {
       // Re-render when a different result set is bound to the same component.
       this.heatmap();
       this.dataMode();
+      this.heatThresholds();
       if (this.viewReady) {
         void this.render();
       }
@@ -150,13 +162,14 @@ export class AnalysisHeatmapComponent implements AfterViewInit {
       this.map ??= this.createMap(L);
       this.layer?.remove();
       const mode = this.dataMode();
+      const thresholds = this.heatThresholds();
       this.layer = L.geoJSON<CellProperties>(
         this.heatmap() as unknown as Parameters<typeof L.geoJSON>[0],
         {
           style: (feature) =>
             feature ? cellStyle(feature.properties) : { color: '#5d6b7a', weight: 1 },
           onEachFeature: (feature, layer) => {
-            const lines = cellPopupLines(feature.properties, mode);
+            const lines = cellPopupLines(feature.properties, mode, thresholds);
             layer.bindPopup(popupContent(lines));
             layer.bindTooltip(lines[0] ?? '', { sticky: true });
           },

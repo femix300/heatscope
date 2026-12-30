@@ -89,6 +89,11 @@ async def test_submit_poll_execute_and_fetch_results(
     assert conditional.content == b""
     body = results.json()["data"]
     assert body["statistics"]["cellCount"] > 0
+    assert body["statistics"]["heatThresholds"] == {
+        "moderateCelsius": 30.0,
+        "highCelsius": 33.0,
+        "veryHighCelsius": 36.0,
+    }
     assert body["provenance"]["containsSynthetic"] is True
     assert body["provenance"]["observationCount"] == 168
     assert body["provenance"]["dataMode"] == "synthetic"

@@ -1,4 +1,9 @@
-import type { CellProperties, DataMode, HeatBand } from '../../api/generated/types.gen';
+import type {
+  CellProperties,
+  DataMode,
+  HeatBand,
+  HeatThresholds,
+} from '../../api/generated/types.gen';
 import { dataModeLabel, formatNumber, heatBandLabel } from '../../shared/format';
 
 export const HEAT_BANDS: readonly HeatBand[] = ['low', 'moderate', 'high', 'very_high'];
@@ -10,19 +15,36 @@ const BAND_COLORS: Record<HeatBand, string> = {
   very_high: '#d7301f',
 };
 
-const BAND_THRESHOLDS: Record<HeatBand, string> = {
-  low: 'below 30 °C',
-  moderate: '30 to below 33 °C',
-  high: '33 to below 36 °C',
-  very_high: '36 °C and above',
-};
-
 export function bandColor(band: HeatBand): string {
   return BAND_COLORS[band];
 }
 
-export function bandThresholdLabel(band: HeatBand): string {
-  return BAND_THRESHOLDS[band];
+function formatThreshold(celsius: number): string {
+  return `${celsius} °C`;
+}
+
+/**
+ * Threshold text from the thresholds recorded with the analysis, never from
+ * assumed defaults. Null means the analysis predates recorded thresholds;
+ * the label then says so instead of inventing numbers.
+ */
+export function bandThresholdLabel(
+  band: HeatBand,
+  thresholds: HeatThresholds | null | undefined,
+): string {
+  if (!thresholds) {
+    return 'thresholds not recorded';
+  }
+  switch (band) {
+    case 'low':
+      return `below ${formatThreshold(thresholds.moderateCelsius)}`;
+    case 'moderate':
+      return `${formatThreshold(thresholds.moderateCelsius)} to below ${formatThreshold(thresholds.highCelsius)}`;
+    case 'high':
+      return `${formatThreshold(thresholds.highCelsius)} to below ${formatThreshold(thresholds.veryHighCelsius)}`;
+    case 'very_high':
+      return `${formatThreshold(thresholds.veryHighCelsius)} and above`;
+  }
 }
 
 export interface LegendEntry {
@@ -32,11 +54,11 @@ export interface LegendEntry {
   color: string;
 }
 
-export function heatmapLegend(): LegendEntry[] {
+export function heatmapLegend(thresholds: HeatThresholds | null | undefined): LegendEntry[] {
   return HEAT_BANDS.map((band) => ({
     band,
     label: heatBandLabel(band),
-    threshold: BAND_THRESHOLDS[band],
+    threshold: thresholds ? bandThresholdLabel(band, thresholds) : '',
     color: BAND_COLORS[band],
   }));
 }
@@ -74,9 +96,15 @@ export function cellStyle(properties: CellProperties): CellStyle {
   return style;
 }
 
-export function cellPopupLines(properties: CellProperties, mode: DataMode): string[] {
+export function cellPopupLines(
+  properties: CellProperties,
+  mode: DataMode,
+  thresholds: HeatThresholds | null | undefined,
+): string[] {
   return [
-    `${heatBandLabel(properties.heatBand)} (${BAND_THRESHOLDS[properties.heatBand]})`,
+    thresholds
+      ? `${heatBandLabel(properties.heatBand)} (${bandThresholdLabel(properties.heatBand, thresholds)})`
+      : heatBandLabel(properties.heatBand),
     `Mean: ${formatNumber(properties.meanCelsius)} °C`,
     `Minimum: ${formatNumber(properties.minCelsius)} °C`,
     `Maximum: ${formatNumber(properties.maxCelsius)} °C`,

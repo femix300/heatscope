@@ -62,6 +62,7 @@ class Harness:
         max_retries: int = 3,
         max_concurrent: int = 3,
         default_mode: DataMode = DataMode.HYBRID,
+        thresholds: HeatThresholds | None = None,
     ) -> None:
         self.now = FIXED_NOW
         self.analyses = FakeAnalysisRepository()
@@ -83,7 +84,7 @@ class Harness:
                 max_retries=max_retries,
                 max_concurrent_per_user=max_concurrent,
                 default_mode=default_mode,
-                thresholds=HeatThresholds(30.0, 33.0, 36.0),
+                thresholds=thresholds or HeatThresholds(30.0, 33.0, 36.0),
             ),
             enqueue=self.enqueued.append,
             provider_factory=lambda mode: self.provider,  # type: ignore[arg-type,return-value]
@@ -231,6 +232,11 @@ async def test_execute_synthetic_end_to_end_and_duplicate_delivery_is_safe() -> 
     assert results.provenance["sourceResolutionMeters"] == 500
     assert results.provenance["cacheHit"] is False
     assert sum(results.statistics["bandCounts"].values()) == len(results.cells)
+    assert results.statistics["heatThresholds"] == {
+        "moderateCelsius": 30.0,
+        "highCelsius": 33.0,
+        "veryHighCelsius": 36.0,
+    }
     for cell in results.cells:
         assert cell.geometry["type"] in {"Polygon", "MultiPolygon"}
         assert cell.min_celsius <= cell.mean_celsius <= cell.max_celsius
@@ -468,6 +474,30 @@ async def test_statistics_mean_is_area_weighted() -> None:
     assert results.statistics["meanCelsius"] == weighted
     assert weighted != simple
     assert results.provenance["observationCount"] == 168
+
+
+async def test_statistics_record_the_thresholds_used_for_classification() -> None:
+    # Tuned thresholds must be persisted with the result, not re-derived
+    # from whatever is configured when the results are read back.
+    harness = Harness(thresholds=HeatThresholds(28.5, 31.25, 34.0))
+    area = await harness.add_area()
+    submitted, _ = await harness.submit(area.id)
+    await harness.service.execute(submitted.id)
+    results = await harness.service.get_results(OWNER, submitted.id)
+    assert results.statistics["heatThresholds"] == {
+        "moderateCelsius": 28.5,
+        "highCelsius": 31.25,
+        "veryHighCelsius": 34.0,
+    }
+    for cell in results.cells:
+        if cell.mean_celsius < 28.5:
+            assert cell.heat_band == "low"
+        elif cell.mean_celsius < 31.25:
+            assert cell.heat_band == "moderate"
+        elif cell.mean_celsius < 34.0:
+            assert cell.heat_band == "high"
+        else:
+            assert cell.heat_band == "very_high"
 
 
 async def test_fencing_token_blocks_transitions_from_a_stolen_attempt() -> None:

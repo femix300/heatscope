@@ -22,7 +22,7 @@ export function bandCountData(statistics: AnalysisStatistics): BandCountDatum[] 
   return HEAT_BANDS.map((band) => ({
     band,
     label: heatBandLabel(band),
-    threshold: bandThresholdLabel(band),
+    threshold: bandThresholdLabel(band, statistics.heatThresholds),
     count: counts[band],
     color: bandColor(band),
   }));
@@ -87,6 +87,11 @@ export function temperatureOption(
   mode: DataMode,
 ): EChartsCoreOption {
   const data = temperatureData(statistics);
+  const axisMin = Math.min(0, Math.floor(Math.min(...data.map((datum) => datum.celsius))));
+  const axisMax = Math.max(
+    axisMin + 1,
+    Math.ceil(Math.max(0, ...data.map((datum) => datum.celsius))),
+  );
   return {
     title: { text: 'Temperature summary (°C)', subtext: modeSubtext(mode), left: 'left' },
     tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
@@ -96,7 +101,9 @@ export function temperatureOption(
       data: data.map((datum) => datum.label),
       axisLabel: { interval: 0 },
     },
-    yAxis: { type: 'value', name: '°C', scale: true },
+    // Bars start at zero so differences are not exaggerated; the axis only
+    // extends below zero when the data does.
+    yAxis: { type: 'value', name: '°C', scale: false, min: axisMin, max: axisMax },
     series: [
       {
         name: 'Temperature (°C)',
