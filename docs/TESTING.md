@@ -49,8 +49,8 @@ End-to-end tests (Playwright, `frontend/e2e/`):
 - The one core journey: register and log in, draw an area, submit an analysis,
   observe queued to succeeded, and view the heatmap, statistics, and provenance.
   The journey submits a synthetic analysis so it is deterministic without the
-  archive provider, and asserts the synthetic labelling is visible. Creating a
-  monitoring rule and seeing its alert joins the journey in Phase 6. No manual
+  archive provider, and asserts the synthetic labelling is visible. The journey
+  also creates a monitoring rule, evaluates it, and sees its alert. No manual
   database edits at any point; if the journey needs one, that is a product bug.
 - Additional e2e tests only for flows that cannot be proven at lower layers, added
   deliberately and reviewed for runtime cost.
@@ -205,15 +205,32 @@ Analyses and the job lifecycle:
 
 Monitoring and alerts:
 
+- Rule CRUD is owner-scoped; creating or moving a rule onto another user's area
+  returns 404, and validation covers threshold, window, resolution, cooldown,
+  metric, operator, and data mode bounds.
 - A rule whose threshold is breached creates an alert with the observed value,
-  threshold, and evaluation period recorded.
-- The same rule evaluated twice for the same period, or a task retried after
-  creating an alert, produces exactly one alert.
-- Inactive rules are not evaluated; rules on deleted areas do not error the whole
-  evaluation run.
-- Cooldown behaviour is honoured: repeated breaches inside the cooldown window do
-  not spam alerts.
-- Marking alerts read, individually and in bulk, affects only the owner's alerts.
+  threshold snapshot, evaluation window, message, and provenance recorded, with
+  synthetic content labelled.
+- The same rule evaluated twice for the same window produces exactly one alert
+  and reports `duplicate_window`; real/hybrid windows end outside the archive
+  lag and synthetic windows end today.
+- Inactive rules are not evaluated on schedule and manual evaluation returns
+  409 `INVALID_STATE`; deleting an area cascades its rules and alerts and the
+  scheduled run does not error.
+- Cooldown suppresses a continuing breach in a new window, while a condition
+  that cleared and breaches again alerts inside the cooldown.
+- One rule failing during a scheduled run does not fail the other rules.
+- The active-rule cap binds on create and activation; scheduled runs are
+  batch-capped, least-recently-evaluated first, overlap-locked, and re-raise
+  the Celery soft time limit instead of swallowing it.
+- A rule edited, paused, or deleted during evaluation is not persisted over;
+  cooldown reads fresh state under the final row lock, and changing area,
+  data mode, or resolution is a new alert identity.
+- Grid feasibility is rejected at rule create/update, no-body action
+  endpoints reject bodies, and the manual evaluate rate-limit bucket counts
+  before validation.
+- Marking alerts read, individually and in bulk, affects only the owner's
+  alerts; single mark-read is idempotent and unread counts stay owner-scoped.
 
 API keys:
 
@@ -266,7 +283,7 @@ Providers and integrations:
 - One behaviour per test. Arrange, act, assert, without comments narrating the steps.
 - Test files mirror the module structure:
   `tests/unit/monitoring/test_monitoring_service.py`,
-  `tests/integration/monitoring/test_monitoring_rules_api.py`.
+  `tests/integration/monitoring/test_monitoring_api.py`.
 - Tests follow the same style rules as production code in `CODING_STANDARDS.md`: no
   emojis, sparse comments, specific names, no placeholder tests that assert nothing.
   A skipped test without a linked issue and a reason does not merge.

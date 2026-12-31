@@ -55,7 +55,8 @@ heatscope/
         users/
         areas/
         analyses/
-        api_keys/
+        monitoring/
+        api_keys/          Phase 7; not yet present
       integrations/
         weather/
           provider.py          WeatherDataProvider protocol and shared types
@@ -74,9 +75,8 @@ heatscope/
         grid.py                grid cell generation in a projected CRS
         classification.py      heat classification thresholds and assignment
       workers/
-        celery_app.py          Celery application and queue configuration
+        celery_app.py          Celery application, queue, and Beat schedule
         tasks.py               task entry points; thin wrappers over services
-        schedule.py            Celery Beat schedule definitions
       db/
         session.py             engine and session factory
         base.py                declarative base and shared column mixins
@@ -95,6 +95,7 @@ heatscope/
         dashboard/
         areas/
         analyses/
+        monitoring/
       shared/                  components used by two or more features
       api/                     generated client types from the OpenAPI spec
     package.json
@@ -512,16 +513,63 @@ running.
 
 ### Monitoring and alerts
 
-Celery Beat triggers a monitoring evaluation task on a fixed schedule. The task
-loads active monitoring rules, evaluates each rule's metric for its area over the
-rule's evaluation window, and creates an alert when the threshold is breached.
+Celery Beat triggers `monitoring.evaluate_rules` every
+`MONITORING_EVALUATION_INTERVAL_MINUTES` (60 by default, bounded 5-10080). A
+session-level Postgres advisory lock on a dedicated connection guards the
+run: an overlapping delivery is skipped whole rather than queued. The run
+loads at most `MONITORING_EVALUATION_BATCH_SIZE` (50 maximum) active rules,
+least-recently-evaluated first with never-evaluated rules first of all, so a
+batch cap rotates through every rule instead of starving the tail. Each rule
+evaluates independently: one rule's provider or data failure is logged and
+counted, never failing the whole run. A soft time limit is re-raised, not
+swallowed; rules the run never reached keep their old `last_evaluated_at`
+and sort first next time. If acquiring the lock or listing rules fails, the
+task fails and the next Beat tick is the retry; there is no Celery autoretry
+to pile up behind a database outage. At most 20 active rules per user
+(`MONITORING_MAX_ACTIVE_RULES_PER_USER`, config may only lower it), enforced
+under a per-owner advisory lock on create and activation. A rule can also be
+evaluated immediately through `POST /api/v1/monitoring-rules/{ruleId}/evaluate`;
+inactive rules return 409 `INVALID_STATE` there and are skipped on schedule.
 
-Alert deduplication is a database constraint, not application hope: an alert has a
-unique identity of rule, evaluation period, and condition, enforced by a unique
-index. A second evaluation for the same period attempts the insert, hits the
-constraint, and treats it as already-alerted. A cooldown per rule additionally
-suppresses repeat alerts across consecutive periods until the configured interval
-has passed or the condition clears.
+Evaluation grids the rule's area at its resolution and fetches through the same
+weather provider factory and baseline cache as analyses. The metric is the
+area-weighted mean of cell means (`mean_temperature`), the maximum cell maximum
+(`max_temperature`), or the minimum cell minimum (`min_temperature`), compared
+to the threshold with `gt`, `gte`, `lt`, or `lte`. The window is `windowDays`
+long. Real and hybrid windows end `OPEN_METEO_ARCHIVE_LAG_DAYS` before today
+(UTC), because archive data inside the lag is incomplete; synthetic windows end
+today. This is periodic evaluation of the latest complete window, not live
+satellite monitoring, and provenance plus `containsSynthetic` travel with every
+evaluation and alert exactly as they do with analysis results. The rule records
+its last evaluation time, observed value, window, condition outcome, and last
+alert time, both stamped at evaluation completion. The provider call runs
+without holding a database connection; the final persist re-reads the rule
+and area under row locks and compares every material field, including area
+geometry and name, against the pre-fetch snapshot. A rule edited, paused,
+renamed-area, or deleted mid-evaluation is not persisted over: manual
+evaluation returns 409 (changed) or 404 (deleted), and a scheduled run
+counts it skipped. Cooldown is decided from the fresh `last_*` state under
+that lock. Creating a rule, or changing its area or resolution, checks grid
+feasibility up front; editing an area's geometry does not revalidate its
+rules, so a rule that no longer grids fails evaluation until edited or
+paused. Editing a rule's area, metric, operator, threshold, window, data
+mode, or resolution clears the last-evaluation fields, because they measured a
+different condition.
+
+Alert deduplication is a database constraint, not application hope: an alert has
+a unique identity of rule, area, window start, window end, metric, operator,
+threshold snapshot, data mode, and resolution, enforced by a unique
+constraint; the alert records that resolution as `resolutionMeters`. Only
+that constraint's conflict is treated as a duplicate; any other integrity
+failure surfaces. Re-evaluating the same
+window reports `suppressedReason: duplicate_window` and creates no second
+alert. A per-rule cooldown additionally suppresses a continuing breach in a new
+window until the configured interval since the last alert has passed; if the
+condition cleared in between, the next breach alerts immediately even inside
+the cooldown. Suppression reasons are `none`, `duplicate_window`, `cooldown`,
+and `condition_not_met`. Rules and alerts are owner-scoped, a rule can only
+reference an area its owner owns, and deleting an area cascades its rules and
+alerts so a scheduled run never loads a rule whose area is gone.
 
 ## Geospatial rules
 
@@ -731,8 +779,8 @@ or deletes them.
   `src/app/api/openapi.json` (`npm run generate:api` in `frontend/`; CI checks
   both the snapshot against the backend and the types against the snapshot).
   Components do not call `HttpClient` directly and do not construct URLs by
-  string concatenation outside the API layer. Monitoring and alerts feature
-  folders land with Phase 6; there are no placeholder routes for them.
+  string concatenation outside the API layer. The monitoring feature folder
+  owns rule management and the alerts view.
 - The access token lives in memory only, never in localStorage or sessionStorage.
   The refresh token is an HttpOnly cookie the JavaScript cannot read. On page
   reload, the app calls the refresh endpoint to restore the session. Cookie-

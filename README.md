@@ -3,14 +3,16 @@
 Urban heat intelligence and monitoring platform. A user selects a geographic area,
 requests a temperature analysis for a date range, and receives temperature statistics
 and a GeoJSON heatmap from an asynchronous processing pipeline. Scheduled
-monitoring rules and threshold alerts are planned for Phase 6.
+monitoring rules evaluate areas on a schedule and raise in-app alerts when
+thresholds are breached.
 
 Live portfolio deployment: [HeatScope dashboard](https://heatscope-beryl.vercel.app)
 with the API at [heatscope-api.onrender.com](https://heatscope-api.onrender.com).
 The free backend can take a minute to wake after idle time.
 
 Status: Phases 1-5 are merged to `main` and the public deployment has been
-verified end to end. The backend foundation is in place: configuration, logging,
+verified end to end; Phase 6 monitoring and alerts are implemented across the
+API, worker, and dashboard UI. The backend foundation is in place: configuration, logging,
 the response envelope and error catalogue, middleware, database session and
 migrations setup, health and readiness endpoints, Celery wiring, Docker Compose, and
 CI. Authentication (register, login, refresh rotation, logout) and owner-scoped
@@ -23,9 +25,15 @@ classification, and results return statistics, provenance, and a GeoJSON
 heatmap, and analysis history is listable with status and area filters. The
 Angular dashboard is implemented: authentication with refresh-cookie session
 restore, Leaflet area drawing, analysis submission with idempotency keys,
-status polling, and results with a GeoJSON heatmap, charts, statistics, and
-provenance. Phase 6 adds monitoring and alerts; Phase 7 completes production
-readiness and the portfolio case study.
+status polling, results with a GeoJSON heatmap, charts, statistics, and
+provenance, plus monitoring rule management and an alerts view. Monitoring
+rules (owner-scoped CRUD, scheduled and manual evaluation over the latest
+complete window, database-deduplicated alerts with per-rule cooldown,
+unread/read alert flows) are implemented under `/api/v1/monitoring-rules`
+and `/api/v1/alerts`, evaluated by Celery Beat. Real and hybrid windows end
+outside the archive lag; synthetic windows end today (UTC) and are labelled
+synthetic, never presented as live observation.
+Phase 7 completes production readiness and the portfolio case study.
 
 ## Stack
 
