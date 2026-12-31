@@ -25,12 +25,13 @@ Critical CSS inlining is disabled in the production build because Angular's
 generated inline script would be blocked by the CSP `script-src 'self'`,
 leaving the global stylesheet on print media and the form controls unstyled.
 
-## Vercel preview
+## Vercel deployment
 
-`vercel.json` prepares this directory as the Vercel project root: frozen npm
-install, production Angular build, `dist/frontend/browser` output, SPA
-rewrites, and the same security headers as the nginx image. This deploys the
-frontend only. The API base URL is build-time configuration through
+The live frontend is at https://heatscope-beryl.vercel.app. `vercel.json`
+prepares this directory as the Vercel project root: frozen npm install,
+production Angular build, `dist/frontend/browser` output, SPA rewrites, and
+the same security headers as the nginx image. This deploys the frontend only.
+The API base URL is build-time configuration through
 `FRONTEND_API_BASE_URL`; the portfolio deployment sets it to
 `https://heatscope-api.onrender.com/api/v1`, and `vercel.json` allows that API
 origin in the CSP `connect-src`. The Render backend CORS origins and secure
