@@ -2,10 +2,15 @@
 
 Urban heat intelligence and monitoring platform. A user selects a geographic area,
 requests a temperature analysis for a date range, and receives temperature statistics
-and a GeoJSON heatmap from an asynchronous processing pipeline. Monitoring rules
-evaluate areas on a schedule and raise alerts when thresholds are breached.
+and a GeoJSON heatmap from an asynchronous processing pipeline. Scheduled
+monitoring rules and threshold alerts are planned for Phase 6.
 
-Status: in development. The backend foundation is in place: configuration, logging,
+Live portfolio deployment: [HeatScope dashboard](https://heatscope-beryl.vercel.app)
+with the API at [heatscope-api.onrender.com](https://heatscope-api.onrender.com).
+The free backend can take a minute to wake after idle time.
+
+Status: Phases 1-5 are merged to `main` and the public deployment has been
+verified end to end. The backend foundation is in place: configuration, logging,
 the response envelope and error catalogue, middleware, database session and
 migrations setup, health and readiness endpoints, Celery wiring, Docker Compose, and
 CI. Authentication (register, login, refresh rotation, logout) and owner-scoped
@@ -19,18 +24,19 @@ heatmap, and analysis history is listable with status and area filters. The
 Angular dashboard is implemented: authentication with refresh-cookie session
 restore, Leaflet area drawing, analysis submission with idempotency keys,
 status polling, and results with a GeoJSON heatmap, charts, statistics, and
-provenance. Monitoring lands in a later phase.
+provenance. Phase 6 adds monitoring and alerts; Phase 7 completes production
+readiness and the portfolio case study.
 
 ## Stack
 
 - Backend: Python 3.12, FastAPI, Pydantic, SQLAlchemy (async), Alembic, Celery, Redis
-- Database: PostgreSQL 16 with PostGIS
+- Database: PostgreSQL with PostGIS (16 locally through Compose, 17 on Render)
 - Frontend: Angular, TypeScript, Leaflet, ECharts
 - Data: Open-Meteo historical weather data, plus a deterministic synthetic layer for
   fine-grained spatial variation. Synthetic values are labelled synthetic in API
   responses, the UI, and reports. They are not measurements.
 - Infrastructure: Docker Compose for local development, GitHub Actions for CI,
-  Vercel for the frontend preview, and Render free instances for the portfolio
+  Vercel for the frontend deployment, and Render free instances for the portfolio
   backend deployment
 
 ## Local setup
@@ -40,7 +46,7 @@ with [uv](https://docs.astral.sh/uv/getting-started/installation/) and the Node
 version in `.nvmrc`.
 
 ```bash
-cp .env.example .env
+cp -n .env.example .env
 docker compose up -d db redis
 docker compose run --rm api alembic upgrade head
 docker compose up api worker beat frontend
@@ -79,11 +85,12 @@ sweeper re-enqueues queued analyses after a restart. Split worker and Beat into
 paid services with paid database and managed Redis plans before relying on
 HeatScope for real users or durable data.
 
-The frontend is deployed separately on Vercel. Its build-time
-`FRONTEND_API_BASE_URL` must point at the Render API, and the Render
-`CORS_ALLOWED_ORIGINS` value must include the exact Vercel origin. Refresh
-cookies use `COOKIE_SECURE=true` and `COOKIE_SAMESITE=none` for that cross-site
-portfolio deployment.
+The frontend is deployed separately on Vercel at
+https://heatscope-beryl.vercel.app. Its build-time
+`FRONTEND_API_BASE_URL` points at https://heatscope-api.onrender.com/api/v1,
+and the Render `CORS_ALLOWED_ORIGINS` value includes the exact Vercel origin.
+Refresh cookies use `COOKIE_SECURE=true` and `COOKIE_SAMESITE=none` for that
+cross-site portfolio deployment. Render tracks the `main` branch.
 
 ## Tests and quality gates
 
@@ -104,7 +111,8 @@ npm run build
 npm run check:api
 ```
 
-The Playwright core journey runs against the full Compose stack; see
+The Playwright core journey runs against the full Compose stack on a weekly
+schedule and on manual workflow dispatch, not on every pull request; see
 [frontend/README.md](frontend/README.md).
 
 Git hooks (formatting, lint, no-emoji, commit message format). The frontend
