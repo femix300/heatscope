@@ -53,6 +53,23 @@
   color: #fff;
 }
 
+.nav-monitoring {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.unread-badge {
+  min-width: 1.35rem;
+  border-radius: 999px;
+  padding: 0.08rem 0.4rem;
+  background: #f59e0b;
+  color: #451a03;
+  font-size: 0.75rem;
+  font-weight: 800;
+  text-align: center;
+}
+
 .account {
   display: flex;
   align-items: center;

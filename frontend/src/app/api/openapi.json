@@ -1,6 +1,132 @@
 {
   "components": {
     "schemas": {
+      "AlertResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "areaId": {
+            "format": "uuid",
+            "title": "Areaid",
+            "type": "string"
+          },
+          "areaName": {
+            "examples": [
+              "Ikeja study area"
+            ],
+            "title": "Areaname",
+            "type": "string"
+          },
+          "containsSynthetic": {
+            "description": "True when any part of the observed value is generated, never hidden.",
+            "title": "Containssynthetic",
+            "type": "boolean"
+          },
+          "createdAt": {
+            "examples": [
+              "2026-12-31T04:30:00Z"
+            ],
+            "title": "Createdat",
+            "type": "string"
+          },
+          "dataMode": {
+            "$ref": "#/components/schemas/DataMode"
+          },
+          "id": {
+            "examples": [
+              "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+            ],
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "isRead": {
+            "title": "Isread",
+            "type": "boolean"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "metric": {
+            "$ref": "#/components/schemas/MonitoringMetric"
+          },
+          "observedValueCelsius": {
+            "title": "Observedvaluecelsius",
+            "type": "number"
+          },
+          "operator": {
+            "$ref": "#/components/schemas/ComparisonOperator"
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/AnalysisProvenance"
+          },
+          "readAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Readat"
+          },
+          "resolutionMeters": {
+            "description": "Grid cell size the alert was evaluated at, in metres.",
+            "title": "Resolutionmeters",
+            "type": "integer"
+          },
+          "ruleId": {
+            "format": "uuid",
+            "title": "Ruleid",
+            "type": "string"
+          },
+          "ruleName": {
+            "examples": [
+              "Ikeja heat watch"
+            ],
+            "title": "Rulename",
+            "type": "string"
+          },
+          "thresholdCelsius": {
+            "title": "Thresholdcelsius",
+            "type": "number"
+          },
+          "windowEnd": {
+            "format": "date",
+            "title": "Windowend",
+            "type": "string"
+          },
+          "windowStart": {
+            "format": "date",
+            "title": "Windowstart",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "ruleId",
+          "ruleName",
+          "areaId",
+          "areaName",
+          "metric",
+          "operator",
+          "thresholdCelsius",
+          "observedValueCelsius",
+          "windowStart",
+          "windowEnd",
+          "dataMode",
+          "resolutionMeters",
+          "containsSynthetic",
+          "provenance",
+          "message",
+          "isRead",
+          "readAt",
+          "createdAt"
+        ],
+        "title": "AlertResponse",
+        "type": "object"
+      },
       "AnalysisCreate": {
         "additionalProperties": false,
         "examples": [
@@ -998,6 +1124,16 @@
         "title": "CellProperties",
         "type": "object"
       },
+      "ComparisonOperator": {
+        "enum": [
+          "gt",
+          "gte",
+          "lt",
+          "lte"
+        ],
+        "title": "ComparisonOperator",
+        "type": "string"
+      },
       "DataMode": {
         "enum": [
           "real",
@@ -1043,6 +1179,29 @@
           "timestamp"
         ],
         "title": "EnvelopeMeta",
+        "type": "object"
+      },
+      "Envelope_AlertResponse_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/AlertResponse"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/EnvelopeMeta"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[AlertResponse]",
         "type": "object"
       },
       "Envelope_AnalysisResponse_": {
@@ -1183,6 +1342,121 @@
         "title": "Envelope[LogoutResponse]",
         "type": "object"
       },
+      "Envelope_MarkAllReadResponse_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/MarkAllReadResponse"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/EnvelopeMeta"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[MarkAllReadResponse]",
+        "type": "object"
+      },
+      "Envelope_MonitoringEvaluationResponse_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/MonitoringEvaluationResponse"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/EnvelopeMeta"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[MonitoringEvaluationResponse]",
+        "type": "object"
+      },
+      "Envelope_MonitoringRuleDeleteResponse_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/MonitoringRuleDeleteResponse"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/EnvelopeMeta"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[MonitoringRuleDeleteResponse]",
+        "type": "object"
+      },
+      "Envelope_MonitoringRuleResponse_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/MonitoringRuleResponse"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/EnvelopeMeta"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[MonitoringRuleResponse]",
+        "type": "object"
+      },
+      "Envelope_UnreadCountResponse_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/UnreadCountResponse"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/EnvelopeMeta"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[UnreadCountResponse]",
+        "type": "object"
+      },
       "Envelope_UserResponse_": {
         "additionalProperties": false,
         "properties": {
@@ -1204,6 +1478,33 @@
           "meta"
         ],
         "title": "Envelope[UserResponse]",
+        "type": "object"
+      },
+      "Envelope_list_AlertResponse__": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/AlertResponse"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/EnvelopeMeta"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[list[AlertResponse]]",
         "type": "object"
       },
       "Envelope_list_AnalysisResponse__": {
@@ -1258,6 +1559,33 @@
           "meta"
         ],
         "title": "Envelope[list[AreaResponse]]",
+        "type": "object"
+      },
+      "Envelope_list_MonitoringRuleResponse__": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/MonitoringRuleResponse"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/EnvelopeMeta"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[list[MonitoringRuleResponse]]",
         "type": "object"
       },
       "ErrorBody": {
@@ -1370,6 +1698,63 @@
           "meta"
         ],
         "title": "ErrorEnvelope",
+        "type": "object"
+      },
+      "EvaluationResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "alertCreated": {
+            "title": "Alertcreated",
+            "type": "boolean"
+          },
+          "alertId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alertid"
+          },
+          "conditionMet": {
+            "title": "Conditionmet",
+            "type": "boolean"
+          },
+          "observedValueCelsius": {
+            "title": "Observedvaluecelsius",
+            "type": "number"
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/AnalysisProvenance"
+          },
+          "suppressedReason": {
+            "$ref": "#/components/schemas/SuppressedReason"
+          },
+          "windowEnd": {
+            "format": "date",
+            "title": "Windowend",
+            "type": "string"
+          },
+          "windowStart": {
+            "format": "date",
+            "title": "Windowstart",
+            "type": "string"
+          }
+        },
+        "required": [
+          "windowStart",
+          "windowEnd",
+          "observedValueCelsius",
+          "conditionMet",
+          "alertCreated",
+          "suppressedReason",
+          "alertId",
+          "provenance"
+        ],
+        "title": "EvaluationResponse",
         "type": "object"
       },
       "HeatBand": {
@@ -1487,6 +1872,515 @@
           "message"
         ],
         "title": "LogoutResponse",
+        "type": "object"
+      },
+      "MarkAllReadResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "message": {
+            "examples": [
+              "Alerts marked as read."
+            ],
+            "title": "Message",
+            "type": "string"
+          },
+          "updatedCount": {
+            "description": "Alerts changed by this call; already-read ones do not count.",
+            "title": "Updatedcount",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "message",
+          "updatedCount"
+        ],
+        "title": "MarkAllReadResponse",
+        "type": "object"
+      },
+      "MonitoringEvaluationResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "evaluation": {
+            "$ref": "#/components/schemas/EvaluationResponse"
+          },
+          "rule": {
+            "$ref": "#/components/schemas/MonitoringRuleResponse"
+          }
+        },
+        "required": [
+          "rule",
+          "evaluation"
+        ],
+        "title": "MonitoringEvaluationResponse",
+        "type": "object"
+      },
+      "MonitoringMetric": {
+        "enum": [
+          "mean_temperature",
+          "max_temperature",
+          "min_temperature"
+        ],
+        "title": "MonitoringMetric",
+        "type": "string"
+      },
+      "MonitoringRuleCreate": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "areaId": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
+            "cooldownMinutes": 360,
+            "dataMode": "hybrid",
+            "isActive": true,
+            "metric": "mean_temperature",
+            "name": "Ikeja heat watch",
+            "operator": "gt",
+            "resolutionMeters": 500,
+            "thresholdCelsius": 33.0,
+            "windowDays": 7
+          }
+        ],
+        "properties": {
+          "areaId": {
+            "description": "An area owned by the caller; another user's area returns 404.",
+            "examples": [
+              "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d"
+            ],
+            "format": "uuid",
+            "title": "Areaid",
+            "type": "string"
+          },
+          "cooldownMinutes": {
+            "anyOf": [
+              {
+                "maximum": 10080.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Minimum minutes before a continuing breach can alert again. Omitted uses the configured default (360 unless changed).",
+            "examples": [
+              360
+            ],
+            "title": "Cooldownminutes"
+          },
+          "dataMode": {
+            "$ref": "#/components/schemas/DataMode",
+            "default": "hybrid",
+            "description": "real is archive data only, synthetic is generated and labelled, hybrid is the real baseline plus labelled synthetic variation. Real and hybrid windows end outside the archive lag; synthetic windows end today (UTC).",
+            "examples": [
+              "hybrid"
+            ]
+          },
+          "isActive": {
+            "default": true,
+            "description": "Inactive rules are not evaluated on schedule.",
+            "title": "Isactive",
+            "type": "boolean"
+          },
+          "metric": {
+            "$ref": "#/components/schemas/MonitoringMetric",
+            "default": "mean_temperature",
+            "description": "mean_temperature is the area-weighted mean of cell means; max_temperature the maximum cell maximum; min_temperature the minimum cell minimum."
+          },
+          "name": {
+            "description": "Trimmed; must not be blank or contain control characters.",
+            "examples": [
+              "Ikeja heat watch"
+            ],
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "operator": {
+            "$ref": "#/components/schemas/ComparisonOperator",
+            "default": "gt",
+            "description": "Comparison against the threshold."
+          },
+          "resolutionMeters": {
+            "default": 500,
+            "description": "Grid cell size in metres. A whole number.",
+            "examples": [
+              500
+            ],
+            "maximum": 1000.0,
+            "minimum": 100.0,
+            "title": "Resolutionmeters",
+            "type": "integer"
+          },
+          "thresholdCelsius": {
+            "description": "Threshold in degrees Celsius, between -20 and 60.",
+            "examples": [
+              33.0
+            ],
+            "maximum": 60.0,
+            "minimum": -20.0,
+            "title": "Thresholdcelsius",
+            "type": "number"
+          },
+          "windowDays": {
+            "default": 7,
+            "description": "Evaluation window length in days, ending at the latest available date.",
+            "examples": [
+              7
+            ],
+            "maximum": 31.0,
+            "minimum": 1.0,
+            "title": "Windowdays",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "areaId",
+          "thresholdCelsius"
+        ],
+        "title": "MonitoringRuleCreate",
+        "type": "object"
+      },
+      "MonitoringRuleDeleteResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "message": {
+            "description": "Confirmation the rule and its alerts were deleted.",
+            "examples": [
+              "Monitoring rule deleted successfully."
+            ],
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "title": "MonitoringRuleDeleteResponse",
+        "type": "object"
+      },
+      "MonitoringRuleResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "areaId": {
+            "examples": [
+              "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d"
+            ],
+            "format": "uuid",
+            "title": "Areaid",
+            "type": "string"
+          },
+          "areaName": {
+            "examples": [
+              "Ikeja study area"
+            ],
+            "title": "Areaname",
+            "type": "string"
+          },
+          "cooldownMinutes": {
+            "title": "Cooldownminutes",
+            "type": "integer"
+          },
+          "createdAt": {
+            "examples": [
+              "2026-12-31T04:30:00Z"
+            ],
+            "title": "Createdat",
+            "type": "string"
+          },
+          "dataMode": {
+            "$ref": "#/components/schemas/DataMode"
+          },
+          "id": {
+            "examples": [
+              "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+            ],
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "isActive": {
+            "title": "Isactive",
+            "type": "boolean"
+          },
+          "lastAlertAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastalertat"
+          },
+          "lastConditionMet": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastconditionmet"
+          },
+          "lastEvaluatedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastevaluatedat"
+          },
+          "lastObservedValueCelsius": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastobservedvaluecelsius"
+          },
+          "lastWindowEnd": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastwindowend"
+          },
+          "lastWindowStart": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastwindowstart"
+          },
+          "metric": {
+            "$ref": "#/components/schemas/MonitoringMetric"
+          },
+          "name": {
+            "examples": [
+              "Ikeja heat watch"
+            ],
+            "title": "Name",
+            "type": "string"
+          },
+          "operator": {
+            "$ref": "#/components/schemas/ComparisonOperator"
+          },
+          "resolutionMeters": {
+            "title": "Resolutionmeters",
+            "type": "integer"
+          },
+          "thresholdCelsius": {
+            "examples": [
+              33.0
+            ],
+            "title": "Thresholdcelsius",
+            "type": "number"
+          },
+          "updatedAt": {
+            "examples": [
+              "2026-12-31T04:30:00Z"
+            ],
+            "title": "Updatedat",
+            "type": "string"
+          },
+          "windowDays": {
+            "title": "Windowdays",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "areaId",
+          "areaName",
+          "metric",
+          "operator",
+          "thresholdCelsius",
+          "windowDays",
+          "dataMode",
+          "resolutionMeters",
+          "cooldownMinutes",
+          "isActive",
+          "lastEvaluatedAt",
+          "lastObservedValueCelsius",
+          "lastWindowStart",
+          "lastWindowEnd",
+          "lastConditionMet",
+          "lastAlertAt",
+          "createdAt",
+          "updatedAt"
+        ],
+        "title": "MonitoringRuleResponse",
+        "type": "object"
+      },
+      "MonitoringRuleUpdate": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "isActive": false,
+            "thresholdCelsius": 34.0
+          }
+        ],
+        "properties": {
+          "areaId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "examples": [
+              "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d"
+            ],
+            "title": "Areaid"
+          },
+          "cooldownMinutes": {
+            "anyOf": [
+              {
+                "maximum": 10080.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "examples": [
+              360
+            ],
+            "title": "Cooldownminutes"
+          },
+          "dataMode": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DataMode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "isActive": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Isactive"
+          },
+          "metric": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MonitoringMetric"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "anyOf": [
+              {
+                "description": "Trimmed; must not be blank or contain control characters.",
+                "examples": [
+                  "Ikeja heat watch"
+                ],
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "operator": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ComparisonOperator"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "resolutionMeters": {
+            "anyOf": [
+              {
+                "maximum": 1000.0,
+                "minimum": 100.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "examples": [
+              500
+            ],
+            "title": "Resolutionmeters"
+          },
+          "thresholdCelsius": {
+            "anyOf": [
+              {
+                "description": "Threshold in degrees Celsius, between -20 and 60.",
+                "examples": [
+                  33.0
+                ],
+                "maximum": 60.0,
+                "minimum": -20.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thresholdcelsius"
+          },
+          "windowDays": {
+            "anyOf": [
+              {
+                "maximum": 31.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "examples": [
+              7
+            ],
+            "title": "Windowdays"
+          }
+        },
+        "title": "MonitoringRuleUpdate",
         "type": "object"
       },
       "PaginationMetaModel": {
@@ -1675,6 +2569,34 @@
         "title": "RegisterRequest",
         "type": "object"
       },
+      "SuppressedReason": {
+        "enum": [
+          "none",
+          "duplicate_window",
+          "cooldown",
+          "condition_not_met"
+        ],
+        "title": "SuppressedReason",
+        "type": "string"
+      },
+      "UnreadCountResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "unreadCount": {
+            "description": "The caller's unread alerts.",
+            "examples": [
+              2
+            ],
+            "title": "Unreadcount",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "unreadCount"
+        ],
+        "title": "UnreadCountResponse",
+        "type": "object"
+      },
       "UserResponse": {
         "additionalProperties": false,
         "properties": {
@@ -1758,6 +2680,474 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/alerts": {
+      "get": {
+        "description": "Only the caller's alerts, newest first by default. Filter by read or ruleId; a filter that matches nothing, including a ruleId belonging to another user, is a 200 with an empty data array.",
+        "operationId": "list_alerts_api_v1_alerts_get",
+        "parameters": [
+          {
+            "description": "Sort field; a leading - means descending.",
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "default": "-createdAt",
+              "description": "Sort field; a leading - means descending.",
+              "enum": [
+                "createdAt",
+                "-createdAt"
+              ],
+              "examples": [
+                "-createdAt"
+              ],
+              "title": "Sort",
+              "type": "string"
+            }
+          },
+          {
+            "description": "true for read alerts only, false for unread only.",
+            "in": "query",
+            "name": "read",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "true for read alerts only, false for unread only.",
+              "title": "Read"
+            }
+          },
+          {
+            "description": "Only alerts raised by this rule.",
+            "in": "query",
+            "name": "ruleId",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only alerts raised by this rule.",
+              "title": "Ruleid"
+            }
+          },
+          {
+            "description": "Page number, starting at 1.",
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "description": "Page number, starting at 1.",
+              "examples": [
+                1
+              ],
+              "maximum": 1000000,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Maximum items per page.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "description": "Maximum items per page.",
+              "examples": [
+                20
+              ],
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_list_AlertResponse__"
+                }
+              }
+            },
+            "description": "Page of alerts with pagination metadata."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "VALIDATION_ERROR: page, limit, sort, read, or ruleId outside the allowed values."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "UNAUTHORIZED: access token missing, invalid, or expired.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Authentication scheme the client should use.",
+                "schema": {
+                  "example": "Bearer",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMITED: too many requests.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "example": 60,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR: an unexpected error occurred."
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "List the current user's alerts",
+        "tags": [
+          "monitoring"
+        ]
+      }
+    },
+    "/api/v1/alerts/mark-all-read": {
+      "post": {
+        "description": "Only the caller's unread alerts change; updatedCount says how many. No request body.",
+        "operationId": "mark_all_alerts_read_api_v1_alerts_mark_all_read_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_MarkAllReadResponse_"
+                }
+              }
+            },
+            "description": "Alerts marked as read."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "VALIDATION_ERROR: a body was sent."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "UNAUTHORIZED: access token missing, invalid, or expired.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Authentication scheme the client should use.",
+                "schema": {
+                  "example": "Bearer",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "PAYLOAD_TOO_LARGE: the request body exceeds the size limit."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMITED: too many requests.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "example": 60,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR: an unexpected error occurred."
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Mark all the current user's alerts as read",
+        "tags": [
+          "monitoring"
+        ]
+      }
+    },
+    "/api/v1/alerts/unread-count": {
+      "get": {
+        "operationId": "get_unread_count_api_v1_alerts_unread_count_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_UnreadCountResponse_"
+                }
+              }
+            },
+            "description": "Unread alert count."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "UNAUTHORIZED: access token missing, invalid, or expired.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Authentication scheme the client should use.",
+                "schema": {
+                  "example": "Bearer",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMITED: too many requests.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "example": 60,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR: an unexpected error occurred."
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Count the current user's unread alerts",
+        "tags": [
+          "monitoring"
+        ]
+      }
+    },
+    "/api/v1/alerts/{alertId}/read": {
+      "patch": {
+        "description": "Idempotent: marking an already-read alert returns it unchanged. No request body.",
+        "operationId": "mark_alert_read_api_v1_alerts__alertId__read_patch",
+        "parameters": [
+          {
+            "description": "Alert ID.",
+            "in": "path",
+            "name": "alertId",
+            "required": true,
+            "schema": {
+              "description": "Alert ID.",
+              "examples": [
+                "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+              ],
+              "format": "uuid",
+              "title": "Alertid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_AlertResponse_"
+                }
+              }
+            },
+            "description": "The alert, now read."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "VALIDATION_ERROR: alertId is not a valid UUID, or a body was sent."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "UNAUTHORIZED: access token missing, invalid, or expired.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Authentication scheme the client should use.",
+                "schema": {
+                  "example": "Bearer",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "NOT_FOUND: no such alert, or it belongs to another user; the two are indistinguishable."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "PAYLOAD_TOO_LARGE: the request body exceeds the size limit."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMITED: too many requests.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "example": 60,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR: an unexpected error occurred."
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Mark an alert as read",
+        "tags": [
+          "monitoring"
+        ]
+      }
+    },
     "/api/v1/analyses": {
       "get": {
         "description": "Only the caller's analyses, newest first by default. Filter by status or areaId; a filter that matches nothing, including an areaId belonging to another user, is a 200 with an empty data array and pagination metadata, not a 404. Sort by createdAt, name, or status, with a leading - for descending; ties break on id so paging cannot repeat or skip rows.",
@@ -3456,6 +4846,850 @@
           "auth"
         ]
       }
+    },
+    "/api/v1/monitoring-rules": {
+      "get": {
+        "description": "Only the caller's rules, newest first by default. Filter by isActive or areaId; a filter that matches nothing, including an areaId belonging to another user, is a 200 with an empty data array.",
+        "operationId": "list_monitoring_rules_api_v1_monitoring_rules_get",
+        "parameters": [
+          {
+            "description": "Sort field; a leading - means descending.",
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "default": "-createdAt",
+              "description": "Sort field; a leading - means descending.",
+              "enum": [
+                "createdAt",
+                "-createdAt",
+                "name",
+                "-name"
+              ],
+              "examples": [
+                "-createdAt"
+              ],
+              "title": "Sort",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only active or only inactive rules.",
+            "in": "query",
+            "name": "isActive",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only active or only inactive rules.",
+              "title": "Isactive"
+            }
+          },
+          {
+            "description": "Only rules for this area.",
+            "in": "query",
+            "name": "areaId",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only rules for this area.",
+              "title": "Areaid"
+            }
+          },
+          {
+            "description": "Page number, starting at 1.",
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "description": "Page number, starting at 1.",
+              "examples": [
+                1
+              ],
+              "maximum": 1000000,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Maximum items per page.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "description": "Maximum items per page.",
+              "examples": [
+                20
+              ],
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_list_MonitoringRuleResponse__"
+                }
+              }
+            },
+            "description": "Page of monitoring rules with pagination metadata."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "VALIDATION_ERROR: page, limit, sort, isActive, or areaId outside the allowed values."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "UNAUTHORIZED: access token missing, invalid, or expired.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Authentication scheme the client should use.",
+                "schema": {
+                  "example": "Bearer",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMITED: too many requests.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "example": 60,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR: an unexpected error occurred."
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "List the current user's monitoring rules",
+        "tags": [
+          "monitoring"
+        ]
+      },
+      "post": {
+        "description": "Creates a rule owned by the caller for an area the caller owns. Defaults: mean_temperature, gt, 7-day window, hybrid data, 500 m resolution, the configured cooldown (360 minutes), active. The area/resolution pair must grid within the cell cap, checked here. At most 20 active rules per user (config may lower it).",
+        "operationId": "create_monitoring_rule_api_v1_monitoring_rules_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MonitoringRuleCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_MonitoringRuleResponse_"
+                }
+              }
+            },
+            "description": "Monitoring rule created.",
+            "headers": {
+              "Location": {
+                "description": "URL of the created rule.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "VALIDATION_ERROR: the request failed validation; details name the fields."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "UNAUTHORIZED: access token missing, invalid, or expired.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Authentication scheme the client should use.",
+                "schema": {
+                  "example": "Bearer",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "NOT_FOUND: no such area, or it belongs to another user; the two are indistinguishable."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "LIMIT_EXCEEDED: the caller already has the maximum active monitoring rules."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "PAYLOAD_TOO_LARGE: the request body exceeds the size limit."
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "UNSUPPORTED_MEDIA_TYPE: Content-Type must be application/json."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMITED: too many requests.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "example": 60,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR: an unexpected error occurred."
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Create a monitoring rule",
+        "tags": [
+          "monitoring"
+        ]
+      }
+    },
+    "/api/v1/monitoring-rules/{ruleId}": {
+      "delete": {
+        "description": "Deletes the rule and its alerts, returning a confirmation message. Deleting an already-deleted rule returns 404. No request body.",
+        "operationId": "delete_monitoring_rule_api_v1_monitoring_rules__ruleId__delete",
+        "parameters": [
+          {
+            "description": "Monitoring rule ID.",
+            "in": "path",
+            "name": "ruleId",
+            "required": true,
+            "schema": {
+              "description": "Monitoring rule ID.",
+              "examples": [
+                "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+              ],
+              "format": "uuid",
+              "title": "Ruleid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_MonitoringRuleDeleteResponse_"
+                }
+              }
+            },
+            "description": "Monitoring rule deleted; confirmation message returned."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "VALIDATION_ERROR: ruleId is not a valid UUID, or a body was sent."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "UNAUTHORIZED: access token missing, invalid, or expired.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Authentication scheme the client should use.",
+                "schema": {
+                  "example": "Bearer",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "NOT_FOUND: no such monitoring rule, or it belongs to another user; the two are indistinguishable."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "PAYLOAD_TOO_LARGE: the request body exceeds the size limit."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMITED: too many requests.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "example": 60,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR: an unexpected error occurred."
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Delete a monitoring rule",
+        "tags": [
+          "monitoring"
+        ]
+      },
+      "get": {
+        "description": "Another user's rule returns 404, not 403.",
+        "operationId": "get_monitoring_rule_api_v1_monitoring_rules__ruleId__get",
+        "parameters": [
+          {
+            "description": "Monitoring rule ID.",
+            "in": "path",
+            "name": "ruleId",
+            "required": true,
+            "schema": {
+              "description": "Monitoring rule ID.",
+              "examples": [
+                "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+              ],
+              "format": "uuid",
+              "title": "Ruleid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_MonitoringRuleResponse_"
+                }
+              }
+            },
+            "description": "The monitoring rule."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "VALIDATION_ERROR: ruleId is not a valid UUID."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "UNAUTHORIZED: access token missing, invalid, or expired.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Authentication scheme the client should use.",
+                "schema": {
+                  "example": "Bearer",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "NOT_FOUND: no such monitoring rule, or it belongs to another user; the two are indistinguishable."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMITED: too many requests.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "example": 60,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR: an unexpected error occurred."
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Get a monitoring rule",
+        "tags": [
+          "monitoring"
+        ]
+      },
+      "patch": {
+        "description": "Only supplied fields change; at least one is required and explicit nulls are rejected. Changing the area, metric, operator, threshold, window, data mode, or resolution clears the last-evaluation fields because they measured a different condition. Changing the area or resolution re-checks grid feasibility; activating counts against the active-rule cap.",
+        "operationId": "update_monitoring_rule_api_v1_monitoring_rules__ruleId__patch",
+        "parameters": [
+          {
+            "description": "Monitoring rule ID.",
+            "in": "path",
+            "name": "ruleId",
+            "required": true,
+            "schema": {
+              "description": "Monitoring rule ID.",
+              "examples": [
+                "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+              ],
+              "format": "uuid",
+              "title": "Ruleid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MonitoringRuleUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_MonitoringRuleResponse_"
+                }
+              }
+            },
+            "description": "The updated monitoring rule."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "VALIDATION_ERROR: the request failed validation; details name the fields."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "UNAUTHORIZED: access token missing, invalid, or expired.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Authentication scheme the client should use.",
+                "schema": {
+                  "example": "Bearer",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "NOT_FOUND: no such monitoring rule, or it belongs to another user; the two are indistinguishable. NOT_FOUND: no such area, or it belongs to another user; the two are indistinguishable."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "LIMIT_EXCEEDED: activating would exceed the maximum active monitoring rules."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "PAYLOAD_TOO_LARGE: the request body exceeds the size limit."
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "UNSUPPORTED_MEDIA_TYPE: Content-Type must be application/json."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMITED: too many requests.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "example": 60,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR: an unexpected error occurred."
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Update a monitoring rule",
+        "tags": [
+          "monitoring"
+        ]
+      }
+    },
+    "/api/v1/monitoring-rules/{ruleId}/evaluate": {
+      "post": {
+        "description": "Evaluates the rule's latest window immediately: real and hybrid windows end outside the archive lag, synthetic windows end today (UTC). A breach creates one alert per window and condition; repeat evaluations report suppressedReason duplicate_window, and a continuing breach inside the cooldown reports cooldown. Manual evaluation is rate limited per user like analysis submission, and the limit counts before validation. Inactive rules return 409 INVALID_STATE. No request body.",
+        "operationId": "evaluate_monitoring_rule_api_v1_monitoring_rules__ruleId__evaluate_post",
+        "parameters": [
+          {
+            "description": "Monitoring rule ID.",
+            "in": "path",
+            "name": "ruleId",
+            "required": true,
+            "schema": {
+              "description": "Monitoring rule ID.",
+              "examples": [
+                "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+              ],
+              "format": "uuid",
+              "title": "Ruleid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_MonitoringEvaluationResponse_"
+                }
+              }
+            },
+            "description": "The rule after evaluation, with the evaluation outcome."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "VALIDATION_ERROR: ruleId is not a valid UUID, a body was sent, or the stored area geometry is unusable (INVALID_GEOMETRY)."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "UNAUTHORIZED: access token missing, invalid, or expired.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Authentication scheme the client should use.",
+                "schema": {
+                  "example": "Bearer",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "NOT_FOUND: no such monitoring rule, or it belongs to another user; the two are indistinguishable."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "INVALID_STATE: the rule is inactive, or it changed during evaluation. LIMIT_EXCEEDED: the grid would exceed the cell cap."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "PAYLOAD_TOO_LARGE: the request body exceeds the size limit."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMITED: too many requests.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "example": 60,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR: an unexpected error occurred."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "PROVIDER_UNAVAILABLE: weather data could not be fetched; hybrid mode never falls back silently to synthetic data."
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Evaluate a monitoring rule now",
+        "tags": [
+          "monitoring"
+        ]
+      }
     }
   },
   "tags": [
@@ -3470,6 +5704,10 @@
     {
       "description": "Async heat analyses: submit, poll, and fetch results.",
       "name": "analyses"
+    },
+    {
+      "description": "Monitoring rules and threshold alerts.",
+      "name": "monitoring"
     }
   ]
 }

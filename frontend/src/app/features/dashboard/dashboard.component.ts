@@ -3,18 +3,20 @@ import {
   Component,
   DestroyRef,
   OnInit,
+  effect,
   inject,
   signal,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
-import { forkJoin } from 'rxjs';
+import { catchError, forkJoin, of } from 'rxjs';
 
 import type { AnalysisResponse, AreaResponse } from '../../api/generated/types.gen';
 import { apiErrorMessage } from '../../core/api-error';
 import { AnalysesApiService } from '../../core/api/analyses-api.service';
 import { AreasApiService } from '../../core/api/areas-api.service';
 import { AuthService } from '../../core/auth.service';
+import { MonitoringApiService, UnreadAlertsState } from '../monitoring/monitoring-api.service';
 import {
   AnalysisStatusComponent,
   DataModeLabelComponent,
@@ -27,6 +29,8 @@ interface DashboardData {
   succeeded: number;
   inProgress: number;
   failed: number;
+  monitoringRules: number | null;
+  unreadAlerts: number | null;
   recentAreas: AreaResponse[];
   recentAnalyses: AnalysisResponse[];
 }
@@ -87,6 +91,18 @@ interface DashboardData {
             <span class="count-value">{{ dashboard.failed }}</span>
             <span class="count-label">Failed</span>
           </article>
+          <a class="card count count-link" routerLink="/monitoring">
+            <span class="count-value">{{ dashboard.monitoringRules ?? '—' }}</span>
+            <span class="count-label">Monitoring rules</span>
+          </a>
+          <a
+            class="card count count-link"
+            routerLink="/monitoring"
+            [queryParams]="{ tab: 'alerts' }"
+          >
+            <span class="count-value">{{ dashboard.unreadAlerts ?? '—' }}</span>
+            <span class="count-label">Unread alerts</span>
+          </a>
         </section>
 
         <div class="columns">
@@ -185,6 +201,13 @@ interface DashboardData {
       font-size: 0.88rem;
       font-weight: 650;
     }
+    .count-link {
+      color: inherit;
+      text-decoration: none;
+    }
+    .count-link:hover {
+      border-color: var(--teal);
+    }
     .columns {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(min(22rem, 100%), 1fr));
@@ -244,6 +267,8 @@ interface DashboardData {
 export class DashboardComponent implements OnInit {
   private readonly areasApi = inject(AreasApiService);
   private readonly analysesApi = inject(AnalysesApiService);
+  private readonly monitoringApi = inject(MonitoringApiService);
+  private readonly unreadState = inject(UnreadAlertsState);
   private readonly auth = inject(AuthService);
   private readonly destroyRef = inject(DestroyRef);
 
@@ -253,12 +278,40 @@ export class DashboardComponent implements OnInit {
   protected readonly data = signal<DashboardData | null>(null);
   protected readonly formatDateTime = formatDateTime;
   protected readonly formatNumber = formatNumber;
+  private loadGeneration = 0;
+
+  constructor() {
+    // A different user signing in (for example in another tab) must not
+    // keep seeing the previous user's counts and recent items.
+    let lastUserId: string | null | undefined;
+    effect(() => {
+      const userId = this.user()?.id ?? null;
+      if (lastUserId === undefined) {
+        lastUserId = userId;
+        return;
+      }
+      if (userId === lastUserId) {
+        return;
+      }
+      lastUserId = userId;
+      this.data.set(null);
+      this.error.set(null);
+      if (userId !== null) {
+        this.load();
+      } else {
+        this.loadGeneration += 1;
+        this.loading.set(false);
+      }
+    });
+  }
 
   ngOnInit(): void {
     this.load();
   }
 
   protected load(): void {
+    const generation = ++this.loadGeneration;
+    const userId = this.user()?.id ?? null;
     this.loading.set(true);
     this.error.set(null);
     // Totals come from list pagination metadata; limit 1 keeps count calls cheap.
@@ -269,22 +322,39 @@ export class DashboardComponent implements OnInit {
       queued: this.analysesApi.list({ page: 1, limit: 1, status: 'queued' }),
       running: this.analysesApi.list({ page: 1, limit: 1, status: 'running' }),
       failed: this.analysesApi.list({ page: 1, limit: 1, status: 'failed' }),
+      // Monitoring counts degrade to an em dash rather than failing the
+      // whole dashboard if that part of the API is unavailable.
+      monitoringRules: this.monitoringApi
+        .listRules({ page: 1, limit: 1 })
+        .pipe(catchError(() => of(null))),
+      unreadAlerts: this.monitoringApi.unreadCount().pipe(catchError(() => of(null))),
     })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (result) => {
+          if (generation !== this.loadGeneration || userId !== (this.user()?.id ?? null)) {
+            return;
+          }
           this.data.set({
             areasTotal: result.areas.pagination.total,
             analysesTotal: result.analyses.pagination.total,
             succeeded: result.succeeded.pagination.total,
             inProgress: result.queued.pagination.total + result.running.pagination.total,
             failed: result.failed.pagination.total,
+            monitoringRules: result.monitoringRules?.pagination.total ?? null,
+            unreadAlerts: result.unreadAlerts,
             recentAreas: result.areas.items,
             recentAnalyses: result.analyses.items,
           });
+          if (result.unreadAlerts !== null) {
+            this.unreadState.set(result.unreadAlerts);
+          }
           this.loading.set(false);
         },
         error: (error: unknown) => {
+          if (generation !== this.loadGeneration || userId !== (this.user()?.id ?? null)) {
+            return;
+          }
           this.error.set(apiErrorMessage(error, 'Could not load the dashboard. Try again.'));
           this.loading.set(false);
         },
