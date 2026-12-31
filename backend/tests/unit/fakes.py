@@ -1,5 +1,5 @@
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from app.modules.analyses.models import (
@@ -10,6 +10,7 @@ from app.modules.analyses.models import (
 )
 from app.modules.areas.models import Area
 from app.modules.auth.models import RefreshSession, User
+from app.modules.monitoring.models import Alert, MonitoringRule
 
 
 class FakeUnitOfWork:
@@ -360,3 +361,241 @@ class FakeAnalysisRepository:
             analysis.started_at = None
             reset.append(analysis.id)
         return reset
+
+
+class FakeMonitoringRepository:
+    """In-memory rules/alerts; area deletion cascades like the FKs do."""
+
+    def __init__(self, areas: dict[uuid.UUID, Area]) -> None:
+        self._areas = areas
+        self.rules: dict[uuid.UUID, MonitoringRule] = {}
+        self.alerts: dict[uuid.UUID, Alert] = {}
+        self._tick = 0
+        self.scheduled_lock_available = True
+        self.scheduled_lock_held = False
+
+    def _now(self) -> datetime:
+        self._tick += 1
+        return datetime(2026, 12, 31, tzinfo=UTC) + timedelta(seconds=self._tick)
+
+    def _cascade_deleted_areas(self) -> None:
+        gone = [rule_id for rule_id, rule in self.rules.items() if rule.area_id not in self._areas]
+        for rule_id in gone:
+            del self.rules[rule_id]
+            self.alerts = {
+                alert_id: alert
+                for alert_id, alert in self.alerts.items()
+                if alert.rule_id != rule_id
+            }
+
+    async def lock_owner(self, owner_id: uuid.UUID) -> None:
+        return None
+
+    async def count_active_rules(
+        self, owner_id: uuid.UUID, *, exclude_rule_id: uuid.UUID | None = None
+    ) -> int:
+        self._cascade_deleted_areas()
+        return sum(
+            1
+            for rule in self.rules.values()
+            if rule.owner_id == owner_id and rule.is_active and rule.id != exclude_rule_id
+        )
+
+    async def create_rule(self, rule: MonitoringRule) -> MonitoringRule:
+        now = self._now()
+        rule.created_at = now
+        rule.updated_at = now
+        self.rules[rule.id] = rule
+        return rule
+
+    async def get_rule_for_owner(
+        self, rule_id: uuid.UUID, owner_id: uuid.UUID
+    ) -> tuple[MonitoringRule, Area] | None:
+        self._cascade_deleted_areas()
+        rule = self.rules.get(rule_id)
+        if rule is None or rule.owner_id != owner_id:
+            return None
+        return rule, self._areas[rule.area_id]
+
+    async def get_rule(self, rule_id: uuid.UUID) -> tuple[MonitoringRule, Area] | None:
+        self._cascade_deleted_areas()
+        rule = self.rules.get(rule_id)
+        if rule is None:
+            return None
+        return rule, self._areas[rule.area_id]
+
+    async def get_rule_for_update(
+        self, rule_id: uuid.UUID, owner_id: uuid.UUID | None
+    ) -> tuple[MonitoringRule, Area] | None:
+        self._cascade_deleted_areas()
+        rule = self.rules.get(rule_id)
+        if rule is None or (owner_id is not None and rule.owner_id != owner_id):
+            return None
+        return rule, self._areas[rule.area_id]
+
+    async def list_rules_for_owner(
+        self,
+        owner_id: uuid.UUID,
+        offset: int,
+        limit: int,
+        sort: str,
+        *,
+        is_active: bool | None,
+        area_id: uuid.UUID | None,
+    ) -> tuple[list[tuple[MonitoringRule, Area]], int]:
+        self._cascade_deleted_areas()
+        owned = [
+            rule
+            for rule in self.rules.values()
+            if rule.owner_id == owner_id
+            and (is_active is None or rule.is_active is is_active)
+            and (area_id is None or rule.area_id == area_id)
+        ]
+        if sort in {"createdAt", "-createdAt"}:
+            owned.sort(key=lambda rule: (rule.created_at, rule.id))
+        else:
+            owned.sort(key=lambda rule: (rule.name, rule.id))
+        if sort.startswith("-"):
+            owned.reverse()
+        page = owned[offset : offset + limit]
+        return [(rule, self._areas[rule.area_id]) for rule in page], len(owned)
+
+    async def list_active_rule_ids(self, limit: int) -> list[uuid.UUID]:
+        self._cascade_deleted_areas()
+        active = [rule for rule in self.rules.values() if rule.is_active]
+        active.sort(
+            key=lambda rule: (
+                rule.last_evaluated_at is not None,
+                rule.last_evaluated_at,
+                rule.created_at,
+                rule.id,
+            )
+        )
+        return [rule.id for rule in active[:limit]]
+
+    async def acquire_scheduled_lock(self) -> bool:
+        if not self.scheduled_lock_available or self.scheduled_lock_held:
+            return False
+        self.scheduled_lock_held = True
+        return True
+
+    async def release_scheduled_lock(self) -> None:
+        self.scheduled_lock_held = False
+
+    async def update_rule(self, rule: MonitoringRule) -> MonitoringRule:
+        rule.updated_at = self._now()
+        self.rules[rule.id] = rule
+        return rule
+
+    async def delete_rule(self, rule: MonitoringRule) -> None:
+        del self.rules[rule.id]
+        self.alerts = {
+            alert_id: alert for alert_id, alert in self.alerts.items() if alert.rule_id != rule.id
+        }
+
+    async def create_alert(self, alert: Alert) -> Alert | None:
+        existing = await self.get_alert_by_identity(
+            alert.rule_id,
+            alert.area_id,
+            alert.window_start,
+            alert.window_end,
+            alert.metric,
+            alert.operator,
+            alert.threshold_celsius,
+            alert.data_mode,
+            alert.resolution_meters,
+        )
+        if existing is not None:
+            return None
+        now = self._now()
+        alert.created_at = now
+        alert.updated_at = now
+        self.alerts[alert.id] = alert
+        return alert
+
+    async def get_alert_by_identity(
+        self,
+        rule_id: uuid.UUID,
+        area_id: uuid.UUID,
+        window_start: date,
+        window_end: date,
+        metric: str,
+        operator: str,
+        threshold_celsius: float,
+        data_mode: str,
+        resolution_meters: int,
+    ) -> Alert | None:
+        return next(
+            (
+                alert
+                for alert in self.alerts.values()
+                if alert.rule_id == rule_id
+                and alert.area_id == area_id
+                and alert.window_start == window_start
+                and alert.window_end == window_end
+                and alert.metric == metric
+                and alert.operator == operator
+                and alert.threshold_celsius == threshold_celsius
+                and alert.data_mode == data_mode
+                and alert.resolution_meters == resolution_meters
+            ),
+            None,
+        )
+
+    async def list_alerts_for_owner(
+        self,
+        owner_id: uuid.UUID,
+        offset: int,
+        limit: int,
+        sort: str,
+        *,
+        is_read: bool | None,
+        rule_id: uuid.UUID | None,
+    ) -> tuple[list[tuple[Alert, str, str]], int]:
+        self._cascade_deleted_areas()
+        owned = [
+            alert
+            for alert in self.alerts.values()
+            if alert.owner_id == owner_id
+            and (is_read is None or alert.is_read is is_read)
+            and (rule_id is None or alert.rule_id == rule_id)
+        ]
+        owned.sort(key=lambda alert: (alert.created_at, alert.id))
+        if sort.startswith("-"):
+            owned.reverse()
+        page = owned[offset : offset + limit]
+        return [
+            (alert, self.rules[alert.rule_id].name, self._areas[alert.area_id].name)
+            for alert in page
+        ], len(owned)
+
+    async def count_unread_alerts(self, owner_id: uuid.UUID) -> int:
+        self._cascade_deleted_areas()
+        return sum(
+            1 for alert in self.alerts.values() if alert.owner_id == owner_id and not alert.is_read
+        )
+
+    async def get_alert_for_owner(
+        self, alert_id: uuid.UUID, owner_id: uuid.UUID
+    ) -> tuple[Alert, str, str] | None:
+        self._cascade_deleted_areas()
+        alert = self.alerts.get(alert_id)
+        if alert is None or alert.owner_id != owner_id:
+            return None
+        return alert, self.rules[alert.rule_id].name, self._areas[alert.area_id].name
+
+    async def update_alert(self, alert: Alert) -> Alert:
+        alert.updated_at = self._now()
+        self.alerts[alert.id] = alert
+        return alert
+
+    async def mark_all_alerts_read(self, owner_id: uuid.UUID, read_at: datetime) -> int:
+        self._cascade_deleted_areas()
+        updated = 0
+        for alert in self.alerts.values():
+            if alert.owner_id == owner_id and not alert.is_read:
+                alert.is_read = True
+                alert.read_at = read_at
+                alert.updated_at = read_at
+                updated += 1
+        return updated

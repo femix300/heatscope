@@ -3,7 +3,7 @@ import json
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, datetime, timedelta
 from enum import StrEnum
 from typing import Any
 
@@ -36,9 +36,9 @@ from app.integrations.weather.provider import (
     CellRef,
     Clock,
     DataMode,
-    Provenance,
     WeatherDataProvider,
     WeatherRequest,
+    provenance_payload,
     utc_now,
 )
 from app.modules.analyses.models import Analysis, AnalysisCell, AnalysisStage, AnalysisStatus
@@ -208,32 +208,6 @@ def _payload_hash(
         separators=(",", ":"),
     )
     return hashlib.sha256(canonical.encode()).hexdigest()
-
-
-def _provenance_payload(
-    provenance: Provenance, resolution_meters: int, observation_count: int
-) -> dict[str, Any]:
-    return {
-        "provider": provenance.provider,
-        "dataMode": provenance.data_mode.value,
-        "dataset": provenance.dataset,
-        "retrievedAt": provenance.retrieved_at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "startDate": provenance.start_date.isoformat(),
-        "endDate": provenance.end_date.isoformat(),
-        "containsSynthetic": provenance.contains_synthetic,
-        # Synthetic cells are generated at the analysis resolution; real and
-        # hybrid carry the archive grid resolution from the provider.
-        "sourceResolutionMeters": (
-            provenance.source_resolution_meters
-            if provenance.source_resolution_meters is not None
-            else resolution_meters
-        ),
-        "syntheticSeed": provenance.synthetic_seed,
-        "syntheticVersion": provenance.synthetic_version,
-        "attribution": provenance.attribution,
-        "cacheHit": provenance.cache_hit,
-        "observationCount": observation_count,
-    }
 
 
 class AnalysisService:
@@ -697,14 +671,14 @@ class AnalysisService:
                 "veryHighCelsius": self._config.thresholds.very_high_celsius,
             },
         }
-        provenance_payload = _provenance_payload(
+        stored_provenance = provenance_payload(
             provenance, analysis.resolution_meters, observation_count
         )
         await self._set_stage(analysis_id, AnalysisStage.PERSISTING, attempt_token)
         completed = await self._analyses.complete(
             analysis_id,
             cells,
-            provenance_payload,
+            stored_provenance,
             statistics,
             self._clock(),
             attempt_token,

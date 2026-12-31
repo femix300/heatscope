@@ -1,6 +1,6 @@
 from fastapi import Request
 
-from app.core.errors import UnsupportedMediaTypeError
+from app.core.errors import ErrorDetail, UnsupportedMediaTypeError, ValidationAppError
 
 
 async def require_json_content_type(request: Request) -> None:
@@ -13,3 +13,12 @@ async def require_json_content_type(request: Request) -> None:
         media_type.startswith("application/") and media_type.endswith("+json")
     ):
         raise UnsupportedMediaTypeError("Content-Type must be application/json.")
+
+
+async def require_empty_body(request: Request) -> None:
+    # Action endpoints take no body; silently ignoring one hides client
+    # bugs such as posting a payload the endpoint never reads.
+    if (await request.body()).strip():
+        raise ValidationAppError(
+            details=[ErrorDetail(field="body", issue="This endpoint does not accept a body.")]
+        )

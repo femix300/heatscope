@@ -3,7 +3,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from enum import StrEnum
-from typing import Protocol
+from typing import Any, Protocol
 
 from app.core.errors import InvalidDateRangeError, LimitExceededError, ValidationAppError
 
@@ -129,3 +129,30 @@ def summarize(values: Sequence[float]) -> TemperatureSummary:
         max_celsius=round(max(values), 4),
         observation_count=len(values),
     )
+
+
+def provenance_payload(
+    provenance: Provenance, resolution_meters: int, observation_count: int
+) -> dict[str, Any]:
+    """The one wire shape for provenance, shared by analyses and alerts."""
+    return {
+        "provider": provenance.provider,
+        "dataMode": provenance.data_mode.value,
+        "dataset": provenance.dataset,
+        "retrievedAt": provenance.retrieved_at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "startDate": provenance.start_date.isoformat(),
+        "endDate": provenance.end_date.isoformat(),
+        "containsSynthetic": provenance.contains_synthetic,
+        # Synthetic cells are generated at the requested resolution; real and
+        # hybrid carry the archive grid resolution from the provider.
+        "sourceResolutionMeters": (
+            provenance.source_resolution_meters
+            if provenance.source_resolution_meters is not None
+            else resolution_meters
+        ),
+        "syntheticSeed": provenance.synthetic_seed,
+        "syntheticVersion": provenance.synthetic_version,
+        "attribution": provenance.attribution,
+        "cacheHit": provenance.cache_hit,
+        "observationCount": observation_count,
+    }

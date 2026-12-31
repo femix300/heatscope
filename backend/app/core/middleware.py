@@ -351,6 +351,7 @@ class RateLimitMiddleware:
         self._register_path = f"{prefix}/auth/register"
         self._refresh_path = f"{prefix}/auth/refresh"
         self._analyses_path = f"{prefix}/analyses"
+        self._monitoring_rules_prefix = f"{prefix}/monitoring-rules/"
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http" or not self.settings.rate_limit_enabled:
@@ -478,6 +479,21 @@ class RateLimitMiddleware:
                             "analysis_submit",
                             user_id,
                             settings.rate_limit_analysis_submit_per_hour,
+                            3600,
+                        )
+                    )
+                if (
+                    scope["method"] == "POST"
+                    and path.startswith(self._monitoring_rules_prefix)
+                    and path.endswith("/evaluate")
+                ):
+                    # Manual evaluation fetches weather data like a
+                    # submission, so it gets the same style of hourly bucket.
+                    checks.append(
+                        (
+                            "monitoring_evaluate",
+                            user_id,
+                            settings.rate_limit_monitoring_evaluate_per_hour,
                             3600,
                         )
                     )

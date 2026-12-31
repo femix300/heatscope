@@ -7,8 +7,10 @@ from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from app.core.config import get_settings
 from app.db.base import Base
+from app.modules.analyses import models as analyses_models  # noqa: F401
 from app.modules.areas import models as areas_models  # noqa: F401
 from app.modules.auth import models as auth_models  # noqa: F401
+from app.modules.monitoring import models as monitoring_models  # noqa: F401
 
 config = context.config
 

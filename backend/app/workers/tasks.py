@@ -7,6 +7,7 @@ from app.core.config import get_settings
 from app.db.session import create_engine, create_session_factory
 from app.modules.analyses.dependencies import build_analysis_service
 from app.modules.analyses.service import ExecutionOutcome, ExecutionResult
+from app.modules.monitoring.dependencies import build_monitoring_service
 from app.workers.celery_app import celery_app
 
 
@@ -66,3 +67,25 @@ def run_analysis(self: Any, analysis_id: str) -> str:
 @celery_app.task(name="analyses.sweep_stale")  # type: ignore[untyped-decorator]
 def sweep_stale_analyses() -> int:
     return asyncio.run(_sweep())
+
+
+async def _evaluate_monitoring_rules() -> dict[str, int]:
+    settings = get_settings()
+    engine = create_engine(settings)
+    session_factory = create_session_factory(engine)
+    try:
+        async with session_factory() as session:
+            service = build_monitoring_service(session, settings)
+            try:
+                counts = await service.evaluate_active_rules()
+                return counts.as_dict()
+            finally:
+                await service.aclose()
+    finally:
+        await engine.dispose()
+
+
+@celery_app.task(name="monitoring.evaluate_rules")  # type: ignore[untyped-decorator]
+def evaluate_monitoring_rules() -> dict[str, int]:
+    """Thin wrapper: the service isolates each rule's failure from the run."""
+    return asyncio.run(_evaluate_monitoring_rules())
