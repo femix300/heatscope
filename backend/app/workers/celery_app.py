@@ -26,7 +26,11 @@ def create_celery_app(settings: Settings) -> Celery:
             "sweep-stale-analyses": {
                 "task": "analyses.sweep_stale",
                 "schedule": 300.0,
-            }
+            },
+            "evaluate-monitoring-rules": {
+                "task": "monitoring.evaluate_rules",
+                "schedule": float(settings.monitoring_evaluation_interval_minutes * 60),
+            },
         },
     )
     return celery_app

@@ -77,5 +77,34 @@ export const routes: Routes = [
       ),
     title: 'Analysis | HeatScope',
   },
+  {
+    path: 'monitoring',
+    canActivate: [authGuard],
+    loadComponent: () =>
+      import('./features/monitoring/monitoring.component').then(
+        (module) => module.MonitoringComponent,
+      ),
+    title: 'Monitoring | HeatScope',
+  },
+  {
+    path: 'monitoring/new',
+    canActivate: [authGuard],
+    canDeactivate: [unsavedSubmissionGuard],
+    loadComponent: () =>
+      import('./features/monitoring/monitoring-rule-form.component').then(
+        (module) => module.MonitoringRuleFormComponent,
+      ),
+    title: 'New monitoring rule | HeatScope',
+  },
+  {
+    path: 'monitoring/:ruleId/edit',
+    canActivate: [authGuard],
+    canDeactivate: [unsavedSubmissionGuard],
+    loadComponent: () =>
+      import('./features/monitoring/monitoring-rule-form.component').then(
+        (module) => module.MonitoringRuleFormComponent,
+      ),
+    title: 'Edit monitoring rule | HeatScope',
+  },
   { path: '**', redirectTo: 'dashboard' },
 ];

@@ -91,8 +91,10 @@ class Settings(BaseSettings):
     celery_task_soft_time_limit_seconds: int = Field(default=540, ge=5)
     celery_worker_concurrency: int = Field(default=2, ge=1, le=32)
     analysis_max_retries: int = Field(default=3, ge=0, le=10)
-    monitoring_evaluation_interval_minutes: int = Field(default=60, ge=1)
-    alert_cooldown_minutes: int = Field(default=360, ge=0)
+    monitoring_evaluation_interval_minutes: int = Field(default=60, ge=5, le=10080)
+    monitoring_evaluation_batch_size: int = Field(default=50, ge=1, le=50)
+    monitoring_max_active_rules_per_user: int = Field(default=20, ge=1, le=20)
+    alert_cooldown_minutes: int = Field(default=360, ge=0, le=10080)
 
     jwt_secret_key: str = Field(min_length=32)
     jwt_algorithm: Literal["HS256"] = "HS256"
@@ -135,6 +137,7 @@ class Settings(BaseSettings):
     rate_limit_register_per_hour: int = Field(default=10, ge=1)
     rate_limit_refresh_per_hour: int = Field(default=30, ge=1)
     rate_limit_analysis_submit_per_hour: int = Field(default=20, ge=1)
+    rate_limit_monitoring_evaluate_per_hour: int = Field(default=20, ge=1, le=1000)
     # Bounds both connecting to Redis and waiting on a reply, so a stalled
     # Redis cannot hang an auth request.
     rate_limit_redis_timeout_seconds: float = Field(default=1.0, gt=0, le=10)

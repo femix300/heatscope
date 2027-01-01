@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-test('register, draw an area, run a synthetic analysis, and view labelled results', async ({
+test('register, draw an area, run a synthetic analysis, and raise a monitoring alert', async ({
   page,
 }) => {
   const unique = Date.now();
@@ -74,4 +74,25 @@ test('register, draw an area, run a synthetic analysis, and view labelled result
   await expect(page.getByText(/contains synthetic|synthetic data/i).first()).toBeVisible();
   await expect(page.locator('.leaflet-container').first()).toBeVisible();
   await expect(page.getByText(/low.*< ?30|low.*below 30/i)).toBeVisible();
+
+  await page.getByRole('link', { name: /^monitoring/i }).click();
+  await page
+    .getByRole('link', { name: /new rule|create rule/i })
+    .first()
+    .click();
+  await page.getByLabel(/^name$/i).fill(`E2E heat rule ${unique}`);
+  await page.getByLabel(/^area$/i).selectOption({ label: `E2E Ikeja area ${unique}` });
+  await page.getByLabel(/threshold/i).fill('-20');
+  await page.getByLabel(/synthetic data/i).check();
+  await page.getByRole('button', { name: /create rule|save rule/i }).click();
+
+  await expect(page.getByText(`E2E heat rule ${unique}`)).toBeVisible();
+  await page
+    .getByRole('button', { name: new RegExp(`evaluate e2e heat rule ${unique} now`, 'i') })
+    .click();
+  await expect(page.getByText(/new alert was created/i)).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: /view alerts/i }).click();
+  await expect(page.getByText(/synthetic/i).first()).toBeVisible();
+  await page.getByRole('button', { name: /mark alert .* as read/i }).click();
+  await expect(page.getByText(/^read$/i).first()).toBeVisible();
 });

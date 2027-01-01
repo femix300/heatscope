@@ -9,6 +9,23 @@
       <a routerLink="/areas" routerLinkActive="active">Areas</a>
       <a routerLink="/analyses" routerLinkActive="active">Analyses</a>
       <a routerLink="/analyses/new" routerLinkActive="active">New analysis</a>
+      <a
+        routerLink="/monitoring"
+        routerLinkActive="active"
+        class="nav-monitoring"
+        [attr.aria-label]="
+          unreadAlerts() && unreadAlerts()! > 0
+            ? 'Monitoring, ' + unreadAlerts() + ' unread alerts'
+            : 'Monitoring'
+        "
+      >
+        Monitoring
+        @if (unreadAlerts(); as count) {
+          @if (count > 0) {
+            <span class="unread-badge" aria-hidden="true">{{ count }}</span>
+          }
+        }
+      </a>
     </nav>
     <div class="account">
       <span class="account-name">{{ displayName() }}</span>

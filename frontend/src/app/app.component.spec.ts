@@ -5,22 +5,32 @@ import { of, throwError } from 'rxjs';
 
 import { App } from './app.component';
 import { AuthService } from './core/auth.service';
+import { UnreadAlertsState } from './features/monitoring/monitoring-api.service';
 
 function setup() {
   const auth = {
-    user: signal({ displayName: 'Ada', email: 'ada@example.com' }),
+    user: signal<{ id: string; displayName: string; email: string } | null>({
+      id: 'user-1',
+      displayName: 'Ada',
+      email: 'ada@example.com',
+    }),
     isAuthenticated: signal(true),
     logout: vi.fn(() => of(undefined)),
   };
+  const unread = { count: signal<number | null>(2), refresh: vi.fn(), clear: vi.fn() };
   TestBed.configureTestingModule({
     imports: [App],
-    providers: [provideRouter([]), { provide: AuthService, useValue: auth }],
+    providers: [
+      provideRouter([]),
+      { provide: AuthService, useValue: auth },
+      { provide: UnreadAlertsState, useValue: unread },
+    ],
   });
   const router = TestBed.inject(Router);
   const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
   const fixture = TestBed.createComponent(App);
   fixture.detectChanges();
-  return { auth, navigate, fixture };
+  return { auth, unread, navigate, fixture };
 }
 
 function clickLogout(fixture: ReturnType<typeof setup>['fixture']): void {
@@ -28,6 +38,38 @@ function clickLogout(fixture: ReturnType<typeof setup>['fixture']): void {
   button?.click();
   fixture.detectChanges();
 }
+
+describe('App shell', () => {
+  it('shows the monitoring nav entry with the unread badge', () => {
+    const { fixture } = setup();
+    const text = fixture.nativeElement.textContent ?? '';
+    expect(text).toContain('Monitoring');
+    expect(fixture.nativeElement.querySelector('.unread-badge')?.textContent?.trim()).toBe('2');
+    const link = fixture.nativeElement.querySelector('.nav-monitoring') as HTMLAnchorElement;
+    expect(link.getAttribute('aria-label')).toBe('Monitoring, 2 unread alerts');
+  });
+
+  it('clears and refetches the badge when the signed-in user changes', () => {
+    const { auth, unread, fixture } = setup();
+    expect(unread.clear).toHaveBeenCalledTimes(1);
+    expect(unread.refresh).toHaveBeenCalledTimes(1);
+
+    // Same user object refreshed (new token): no badge churn.
+    auth.user.set({ id: 'user-1', displayName: 'Ada', email: 'ada@example.com' });
+    fixture.detectChanges();
+    expect(unread.refresh).toHaveBeenCalledTimes(1);
+
+    auth.user.set({ id: 'user-2', displayName: 'Bola', email: 'bola@example.com' });
+    fixture.detectChanges();
+    expect(unread.clear).toHaveBeenCalledTimes(2);
+    expect(unread.refresh).toHaveBeenCalledTimes(2);
+
+    auth.user.set(null);
+    fixture.detectChanges();
+    expect(unread.clear).toHaveBeenCalledTimes(3);
+    expect(unread.refresh).toHaveBeenCalledTimes(2);
+  });
+});
 
 describe('App logout', () => {
   it('navigates to login after a successful logout', () => {

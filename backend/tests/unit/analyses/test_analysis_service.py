@@ -357,9 +357,9 @@ async def test_execute_unknown_analysis_is_not_claimed() -> None:
 
 
 def test_provenance_payload_shape() -> None:
-    from app.modules.analyses.service import _provenance_payload
+    from app.integrations.weather.provider import provenance_payload
 
-    payload = _provenance_payload(
+    payload = provenance_payload(
         Provenance(
             provider="hybrid",
             data_mode=DataMode.HYBRID,

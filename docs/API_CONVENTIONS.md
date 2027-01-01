@@ -72,7 +72,9 @@ GET  /api/v1/analysis/{id}/status     singular, and status is a field of the ana
 ```
 
 Explicit action exceptions, each justified because no resource model fits:
-`POST /auth/refresh`, `POST /auth/logout`, `POST /alerts/mark-all-read`. Adding another action endpoint requires the same
+`POST /auth/refresh`, `POST /auth/logout`,
+`POST /monitoring-rules/{ruleId}/evaluate`, `PATCH /alerts/{alertId}/read`, and
+`POST /alerts/mark-all-read`. Adding another action endpoint requires the same
 justification in the PR and an entry in this list.
 
 ## Methods and status codes
@@ -80,7 +82,7 @@ justification in the PR and an entry in this list.
 | Method | Meaning | Success status | Notes |
 | --- | --- | --- | --- |
 | GET | Read one resource or a list | 200 | No body. Safe and idempotent; clients may retry freely. |
-| POST | Create a resource or submit a job | 201, or 202 for async jobs | 202 means accepted for processing, not finished. |
+| POST | Create a resource or submit a job | 201, or 202 for async jobs | 202 means accepted for processing, not finished. The action exceptions above (`/auth/refresh`, `/auth/logout`, `/monitoring-rules/{ruleId}/evaluate`, `/alerts/mark-all-read`) create no resource and return 200. |
 | PATCH | Partial update | 200 | Only supplied fields change. Absent field means unchanged; explicit null means clear, where the field allows it. |
 | PUT | Full replacement | 200 | Not used in v1. Do not add PUT endpoints without updating this table. |
 | DELETE | Delete a resource | 200 | Confirmation message in the envelope. Deleting an already-deleted resource returns 404. |
@@ -320,6 +322,30 @@ Mapping rules:
   Ownership scopes the list before filters apply, so a filter matching nothing,
   including another user's `areaId`, returns an empty 200 page rather than a
   404 that would confirm the area exists.
+- `GET /api/v1/monitoring-rules` lists the caller's rules. Its sort whitelist
+  is `createdAt`, `-createdAt`, `name`, and `-name` (default `-createdAt`), and
+  its filters are `isActive` and `areaId`. `GET /api/v1/alerts` lists the
+  caller's alerts with sort whitelist `createdAt` and `-createdAt` (default
+  `-createdAt`) and filters `read` and `ruleId`. Ownership scopes both lists
+  before filters apply, so another user's `areaId` or `ruleId` returns an empty
+  200 page. Monitoring evaluation windows, metrics, deduplication, cooldown,
+  and suppression reasons are defined in ARCHITECTURE.md; the evaluate response
+  carries the updated rule plus the evaluation outcome and provenance.
+- Monitoring rule bounds: `name` 1-120 characters after trimming,
+  `thresholdCelsius` -20 to 60, `windowDays` 1-31, `resolutionMeters` 100-1000
+  (config may tighten), `cooldownMinutes` 0-10080 (omitted on create uses the
+  configured default; explicit null is rejected on create and update alike).
+  Creating or moving a rule checks the area/resolution pair grids within the
+  cell cap and returns a `resolutionMeters` field error when it cannot. At
+  most 20 active rules per user (config may lower it); creating or activating
+  beyond that is 409 `LIMIT_EXCEEDED`, while inactive rules are uncapped.
+  Editing an area's geometry does not revalidate its rules: a rule that no
+  longer grids fails evaluation until it is edited (area or resolution, which
+  re-checks feasibility) or paused.
+- No-body action endpoints (`POST /monitoring-rules/{ruleId}/evaluate`,
+  `PATCH /alerts/{alertId}/read`, `POST /alerts/mark-all-read`, and rule
+  deletion) reject a non-empty body with 400 rather than ignoring it, and
+  document 413 for oversized bodies like every body-reading route.
 - Search, where an endpoint supports it, is a single `q` parameter matched against
   documented fields. It is not a substitute for structured filters.
 
@@ -389,6 +415,7 @@ configurable in settings:
 | Register | 10 requests per hour per IP | `POST /auth/register` |
 | Refresh | 30 requests per hour per presented refresh token | `POST /auth/refresh` |
 | Analysis submission | 20 requests per hour per user | `POST /api/v1/analyses`, on top of the general bucket |
+| Monitoring evaluation | 20 requests per hour per user | `POST /api/v1/monitoring-rules/{ruleId}/evaluate`, on top of the general bucket; it fetches weather data like a submission. The bucket counts in middleware before route validation, so a request that will 400/404/409 still consumes it |
 | General authenticated | 300 requests per minute per user | All other `/api/v1` endpoints with a valid access token |
 | General unauthenticated | 60 requests per minute per IP | All other `/api/v1` endpoints without one; refresh and logout also count here |
 | API key traffic | 120 requests per minute per key | Deferred until API keys exist |

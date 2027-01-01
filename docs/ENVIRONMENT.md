@@ -102,8 +102,10 @@ variable. If a setting appears to need a PostGIS toggle, the design is wrong.
 | `CELERY_TASK_SOFT_TIME_LIMIT_SECONDS` | Default `540` | `540` | Soft limit must be lower than the hard limit and must exceed the worst-case provider fetch ((`OPEN_METEO_MAX_RETRIES` + 1) x `OPEN_METEO_TIMEOUT_SECONDS` plus retry backoff) by more than 120 seconds; both validated at startup. |
 | `CELERY_WORKER_CONCURRENCY` | Default `2` | `2` | Geospatial work is CPU-bound; more processes than cores does not help. |
 | `ANALYSIS_MAX_RETRIES` | Default `3` | `3` | Bounded retries with backoff for transient provider failures only. |
-| `MONITORING_EVALUATION_INTERVAL_MINUTES` | Default `60` | `60` | Celery Beat schedule for monitoring rules. |
-| `ALERT_COOLDOWN_MINUTES` | Default `360` | `360` | Minimum gap before the same rule can alert again for the same condition. |
+| `MONITORING_EVALUATION_INTERVAL_MINUTES` | Default `60`, 5 to 10080 | `60` | Celery Beat schedule for evaluating active monitoring rules. Scheduled work only runs while the worker and Beat are awake. |
+| `MONITORING_EVALUATION_BATCH_SIZE` | Default `50`, 1 to 50 | `50` | Active rules evaluated per scheduled run, least-recently-evaluated first, so a cap rotates instead of starving the tail. |
+| `MONITORING_MAX_ACTIVE_RULES_PER_USER` | Default `20`, 1 to 20 | `20` | Active monitoring rules per user; creating or activating beyond it returns 409 `LIMIT_EXCEEDED`. Inactive rules are uncapped. |
+| `ALERT_COOLDOWN_MINUTES` | Default `360`, 0 to 10080 | `360` | Default per-rule cooldown when a rule is created without `cooldownMinutes`: a continuing breach in a new window does not alert again until this gap since the last alert has passed, unless the condition cleared in between. |
 
 ### Auth, JWT, and cookies
 
@@ -140,6 +142,7 @@ variable. If a setting appears to need a PostGIS toggle, the design is wrong.
 | `RATE_LIMIT_REGISTER_PER_HOUR` | Default `10` | `10` | Registrations per IP, in a bucket separate from login. |
 | `RATE_LIMIT_REFRESH_PER_HOUR` | Default `30` | `30` | Refresh attempts per presented refresh token (hashed). |
 | `RATE_LIMIT_ANALYSIS_SUBMIT_PER_HOUR` | Default `20` | `20` | Analysis submission is the expensive operation; enforced per user on `POST /api/v1/analyses` on top of the general bucket. |
+| `RATE_LIMIT_MONITORING_EVALUATE_PER_HOUR` | Default `20`, 1 to 1000 | `20` | Manual monitoring evaluation fetches weather data like a submission; enforced per user on `POST /api/v1/monitoring-rules/{ruleId}/evaluate` on top of the general bucket, counting before route validation. Scheduled evaluation is not rate limited. |
 | `RATE_LIMIT_REDIS_TIMEOUT_SECONDS` | Default `1` | `1` | Redis connect and read timeout for the limiter. On timeout or connection failure, limiting falls back to an in-process window per worker. |
 
 ### Analysis and geospatial limits
@@ -165,7 +168,7 @@ decision with a reason in the PR.
 
 | Variable | Required / default | Example placeholder | Notes |
 | --- | --- | --- | --- |
-| `WEATHER_PROVIDER` | Default `hybrid` | `hybrid` | One of `open_meteo`, `synthetic`, `hybrid`. This is only the default for submissions that omit `dataMode`: a synthetic default does not block an explicit `real` or `hybrid` submission, and each analysis records the mode it was submitted with. |
+| `WEATHER_PROVIDER` | Default `hybrid` | `hybrid` | One of `open_meteo`, `synthetic`, `hybrid`. This is only the default for analysis submissions that omit `dataMode`: a synthetic default does not block an explicit `real` or `hybrid` submission, and each analysis records the mode it was submitted with. Monitoring rules always carry their own `dataMode` (schema default `hybrid`) and are not affected by this setting. |
 | `OPEN_METEO_BASE_URL` | Default `https://archive-api.open-meteo.com` | `https://archive-api.open-meteo.com` | Historical weather API. No API key required for the free non-commercial tier; attribution is recorded in provenance. |
 | `OPEN_METEO_TIMEOUT_SECONDS` | Default `30` | `30` | Per-attempt timeout, capped at 60. Worst case is timeout x (retries + 1) plus backoff, inside the Celery soft limit. |
 | `OPEN_METEO_MAX_RETRIES` | Default `3` | `3` | Transient failures only, exponential backoff, capped at 5. |

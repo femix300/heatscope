@@ -187,6 +187,7 @@ field-level details, never a 500 and never silent truncation.
 | Page size | Default 20, maximum 100 | Bounds list response cost |
 | String fields (names) | 120 characters | Names are labels, not documents |
 | Monitoring threshold | -20 to 60 degrees Celsius | Physically plausible range |
+| Active monitoring rules per user | 20 (`MONITORING_MAX_ACTIVE_RULES_PER_USER`, 1 to 20) | Bounds scheduled provider work per account; enforced on create/activate under a per-owner advisory lock, returning 409 `LIMIT_EXCEEDED` |
 | Concurrent queued or running analyses per user | 3 (`ANALYSIS_MAX_CONCURRENT_PER_USER`, 1 to 10) | Protects the worker from one account; enforced at submission under a per-owner advisory lock, returning 409 `LIMIT_EXCEEDED` |
 | File upload (exports) | Dedicated endpoint, size and type limits | Uploads never use the JSON path |
 

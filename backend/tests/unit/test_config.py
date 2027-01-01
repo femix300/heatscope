@@ -121,6 +121,8 @@ def test_rate_limit_defaults_match_security_doc() -> None:
     assert settings.rate_limit_login_account_per_15_minutes == 5
     assert settings.rate_limit_register_per_hour == 10
     assert settings.rate_limit_refresh_per_hour == 30
+    assert settings.rate_limit_analysis_submit_per_hour == 20
+    assert settings.rate_limit_monitoring_evaluate_per_hour == 20
     assert settings.rate_limit_redis_timeout_seconds == 1.0
 
 
@@ -256,3 +258,30 @@ def test_concurrent_analysis_limit_bounds() -> None:
     for value in (0, 11):
         with pytest.raises(ValidationError):
             make_settings(analysis_max_concurrent_per_user=value)
+
+
+def test_monitoring_config_defaults_and_bounds() -> None:
+    settings = make_settings()
+    assert settings.monitoring_evaluation_interval_minutes == 60
+    assert settings.monitoring_evaluation_batch_size == 50
+    assert settings.monitoring_max_active_rules_per_user == 20
+    assert settings.alert_cooldown_minutes == 360
+    # Bounds are ceilings as well as floors: config cannot loosen them.
+    make_settings(monitoring_evaluation_interval_minutes=5)
+    make_settings(monitoring_evaluation_interval_minutes=10080)
+    make_settings(alert_cooldown_minutes=10080)
+    make_settings(rate_limit_monitoring_evaluate_per_hour=1000)
+    for overrides in (
+        {"monitoring_evaluation_interval_minutes": 4},
+        {"monitoring_evaluation_interval_minutes": 10081},
+        {"monitoring_evaluation_batch_size": 0},
+        {"monitoring_evaluation_batch_size": 51},
+        {"monitoring_max_active_rules_per_user": 0},
+        {"monitoring_max_active_rules_per_user": 21},
+        {"alert_cooldown_minutes": -1},
+        {"alert_cooldown_minutes": 10081},
+        {"rate_limit_monitoring_evaluate_per_hour": 0},
+        {"rate_limit_monitoring_evaluate_per_hour": 1001},
+    ):
+        with pytest.raises(ValidationError):
+            make_settings(**overrides)

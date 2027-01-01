@@ -8,6 +8,7 @@ import { AnalysesApiService } from '../../core/api/analyses-api.service';
 import { AreasApiService } from '../../core/api/areas-api.service';
 import type { Page } from '../../core/api/page';
 import { AuthService } from '../../core/auth.service';
+import { MonitoringApiService, UnreadAlertsState } from '../monitoring/monitoring-api.service';
 import { DashboardComponent } from './dashboard.component';
 
 function page<T>(items: T[], total: number): Page<T> {
@@ -59,38 +60,63 @@ async function renderDashboard(areas: AreaResponse[], analyses: AnalysisResponse
       of(page(analyses, query.status === 'succeeded' ? 3 : query.status ? 1 : 7)),
     ),
   };
+  const areasApi = { list: vi.fn(() => of(page(areas, areas.length))) };
+  const user = signal<{ id: string; displayName: string; email: string } | null>({
+    id: 'user-1',
+    displayName: 'Peter',
+    email: 'peter@example.com',
+  });
   await TestBed.configureTestingModule({
     imports: [DashboardComponent],
     providers: [
       provideRouter([]),
-      { provide: AreasApiService, useValue: { list: () => of(page(areas, areas.length)) } },
+      { provide: AreasApiService, useValue: areasApi },
       { provide: AnalysesApiService, useValue: analysesApi },
       {
-        provide: AuthService,
-        useValue: { user: signal({ displayName: 'Peter', email: 'peter@example.com' }) },
+        provide: MonitoringApiService,
+        useValue: { listRules: () => of(page([], 4)), unreadCount: () => of(3) },
       },
+      { provide: UnreadAlertsState, useValue: { count: signal(3), set: vi.fn() } },
+      { provide: AuthService, useValue: { user } },
     ],
   }).compileComponents();
   const fixture = TestBed.createComponent(DashboardComponent);
   fixture.detectChanges();
-  return fixture;
+  return { fixture, user, areasApi };
 }
 
 describe('DashboardComponent', () => {
   it('shows counts, recent items, and synthetic labelling', async () => {
-    const fixture = await renderDashboard([area], [analysis]);
+    const { fixture } = await renderDashboard([area], [analysis]);
     const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
     expect(text).toContain('Shomolu');
     expect(text).toContain('December heat');
     expect(text).toContain('Hybrid: real baseline + synthetic variation');
     expect(text).toContain('Queued or running');
+    expect(text).toContain('Monitoring rules');
+    expect(text).toContain('Unread alerts');
     expect(text).toContain('2');
   });
 
   it('shows empty states with creation links', async () => {
-    const fixture = await renderDashboard([], []);
+    const { fixture } = await renderDashboard([], []);
     const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
     expect(text).toContain('No areas yet');
     expect(text).toContain('No analyses yet');
+  });
+
+  it('reloads for the new user when the signed-in identity changes', async () => {
+    const { fixture, user, areasApi } = await renderDashboard([area], [analysis]);
+    const callsBefore = areasApi.list.mock.calls.length;
+    areasApi.list.mockReturnValue(of(page([], 0)));
+
+    user.set({ id: 'user-2', displayName: 'Bola', email: 'bola@example.com' });
+    fixture.detectChanges();
+
+    expect(areasApi.list.mock.calls.length).toBeGreaterThan(callsBefore);
+    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+    expect(text).toContain('Signed in as Bola');
+    expect(text).not.toContain('Shomolu');
+    expect(text).toContain('No areas yet');
   });
 });

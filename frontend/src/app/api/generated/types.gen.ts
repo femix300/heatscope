@@ -5,6 +5,80 @@ export type ClientOptions = {
 };
 
 /**
+ * AlertResponse
+ */
+export type AlertResponse = {
+    /**
+     * Areaid
+     */
+    areaId: string;
+    /**
+     * Areaname
+     */
+    areaName: string;
+    /**
+     * Containssynthetic
+     *
+     * True when any part of the observed value is generated, never hidden.
+     */
+    containsSynthetic: boolean;
+    /**
+     * Createdat
+     */
+    createdAt: string;
+    dataMode: DataMode;
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Isread
+     */
+    isRead: boolean;
+    /**
+     * Message
+     */
+    message: string;
+    metric: MonitoringMetric;
+    /**
+     * Observedvaluecelsius
+     */
+    observedValueCelsius: number;
+    operator: ComparisonOperator;
+    provenance: AnalysisProvenance;
+    /**
+     * Readat
+     */
+    readAt: string | null;
+    /**
+     * Resolutionmeters
+     *
+     * Grid cell size the alert was evaluated at, in metres.
+     */
+    resolutionMeters: number;
+    /**
+     * Ruleid
+     */
+    ruleId: string;
+    /**
+     * Rulename
+     */
+    ruleName: string;
+    /**
+     * Thresholdcelsius
+     */
+    thresholdCelsius: number;
+    /**
+     * Windowend
+     */
+    windowEnd: string;
+    /**
+     * Windowstart
+     */
+    windowStart: string;
+};
+
+/**
  * AnalysisCreate
  */
 export type AnalysisCreate = {
@@ -481,6 +555,11 @@ export type CellProperties = {
 };
 
 /**
+ * ComparisonOperator
+ */
+export type ComparisonOperator = 'gt' | 'gte' | 'lt' | 'lte';
+
+/**
  * DataMode
  */
 export type DataMode = 'real' | 'synthetic' | 'hybrid';
@@ -505,6 +584,18 @@ export type EnvelopeMeta = {
      * When the response was produced, ISO 8601 UTC.
      */
     timestamp: string;
+};
+
+/**
+ * Envelope[AlertResponse]
+ */
+export type EnvelopeAlertResponse = {
+    data: AlertResponse;
+    meta: EnvelopeMeta;
+    /**
+     * Success
+     */
+    success: true;
 };
 
 /**
@@ -580,10 +671,85 @@ export type EnvelopeLogoutResponse = {
 };
 
 /**
+ * Envelope[MarkAllReadResponse]
+ */
+export type EnvelopeMarkAllReadResponse = {
+    data: MarkAllReadResponse;
+    meta: EnvelopeMeta;
+    /**
+     * Success
+     */
+    success: true;
+};
+
+/**
+ * Envelope[MonitoringEvaluationResponse]
+ */
+export type EnvelopeMonitoringEvaluationResponse = {
+    data: MonitoringEvaluationResponse;
+    meta: EnvelopeMeta;
+    /**
+     * Success
+     */
+    success: true;
+};
+
+/**
+ * Envelope[MonitoringRuleDeleteResponse]
+ */
+export type EnvelopeMonitoringRuleDeleteResponse = {
+    data: MonitoringRuleDeleteResponse;
+    meta: EnvelopeMeta;
+    /**
+     * Success
+     */
+    success: true;
+};
+
+/**
+ * Envelope[MonitoringRuleResponse]
+ */
+export type EnvelopeMonitoringRuleResponse = {
+    data: MonitoringRuleResponse;
+    meta: EnvelopeMeta;
+    /**
+     * Success
+     */
+    success: true;
+};
+
+/**
+ * Envelope[UnreadCountResponse]
+ */
+export type EnvelopeUnreadCountResponse = {
+    data: UnreadCountResponse;
+    meta: EnvelopeMeta;
+    /**
+     * Success
+     */
+    success: true;
+};
+
+/**
  * Envelope[UserResponse]
  */
 export type EnvelopeUserResponse = {
     data: UserResponse;
+    meta: EnvelopeMeta;
+    /**
+     * Success
+     */
+    success: true;
+};
+
+/**
+ * Envelope[list[AlertResponse]]
+ */
+export type EnvelopeListAlertResponse = {
+    /**
+     * Data
+     */
+    data: Array<AlertResponse>;
     meta: EnvelopeMeta;
     /**
      * Success
@@ -614,6 +780,21 @@ export type EnvelopeListAreaResponse = {
      * Data
      */
     data: Array<AreaResponse>;
+    meta: EnvelopeMeta;
+    /**
+     * Success
+     */
+    success: true;
+};
+
+/**
+ * Envelope[list[MonitoringRuleResponse]]
+ */
+export type EnvelopeListMonitoringRuleResponse = {
+    /**
+     * Data
+     */
+    data: Array<MonitoringRuleResponse>;
     meta: EnvelopeMeta;
     /**
      * Success
@@ -678,6 +859,38 @@ export type ErrorEnvelope = {
      * Success
      */
     success: false;
+};
+
+/**
+ * EvaluationResponse
+ */
+export type EvaluationResponse = {
+    /**
+     * Alertcreated
+     */
+    alertCreated: boolean;
+    /**
+     * Alertid
+     */
+    alertId: string | null;
+    /**
+     * Conditionmet
+     */
+    conditionMet: boolean;
+    /**
+     * Observedvaluecelsius
+     */
+    observedValueCelsius: number;
+    provenance: AnalysisProvenance;
+    suppressedReason: SuppressedReason;
+    /**
+     * Windowend
+     */
+    windowEnd: string;
+    /**
+     * Windowstart
+     */
+    windowStart: string;
 };
 
 /**
@@ -758,6 +971,221 @@ export type LogoutResponse = {
 };
 
 /**
+ * MarkAllReadResponse
+ */
+export type MarkAllReadResponse = {
+    /**
+     * Message
+     */
+    message: string;
+    /**
+     * Updatedcount
+     *
+     * Alerts changed by this call; already-read ones do not count.
+     */
+    updatedCount: number;
+};
+
+/**
+ * MonitoringEvaluationResponse
+ */
+export type MonitoringEvaluationResponse = {
+    evaluation: EvaluationResponse;
+    rule: MonitoringRuleResponse;
+};
+
+/**
+ * MonitoringMetric
+ */
+export type MonitoringMetric = 'mean_temperature' | 'max_temperature' | 'min_temperature';
+
+/**
+ * MonitoringRuleCreate
+ */
+export type MonitoringRuleCreate = {
+    /**
+     * Areaid
+     *
+     * An area owned by the caller; another user's area returns 404.
+     */
+    areaId: string;
+    /**
+     * Cooldownminutes
+     *
+     * Minimum minutes before a continuing breach can alert again. Omitted uses the configured default (360 unless changed).
+     */
+    cooldownMinutes?: number | null;
+    /**
+     * real is archive data only, synthetic is generated and labelled, hybrid is the real baseline plus labelled synthetic variation. Real and hybrid windows end outside the archive lag; synthetic windows end today (UTC).
+     */
+    dataMode?: DataMode;
+    /**
+     * Isactive
+     *
+     * Inactive rules are not evaluated on schedule.
+     */
+    isActive?: boolean;
+    /**
+     * mean_temperature is the area-weighted mean of cell means; max_temperature the maximum cell maximum; min_temperature the minimum cell minimum.
+     */
+    metric?: MonitoringMetric;
+    /**
+     * Name
+     *
+     * Trimmed; must not be blank or contain control characters.
+     */
+    name: string;
+    /**
+     * Comparison against the threshold.
+     */
+    operator?: ComparisonOperator;
+    /**
+     * Resolutionmeters
+     *
+     * Grid cell size in metres. A whole number.
+     */
+    resolutionMeters?: number;
+    /**
+     * Thresholdcelsius
+     *
+     * Threshold in degrees Celsius, between -20 and 60.
+     */
+    thresholdCelsius: number;
+    /**
+     * Windowdays
+     *
+     * Evaluation window length in days, ending at the latest available date.
+     */
+    windowDays?: number;
+};
+
+/**
+ * MonitoringRuleDeleteResponse
+ */
+export type MonitoringRuleDeleteResponse = {
+    /**
+     * Message
+     *
+     * Confirmation the rule and its alerts were deleted.
+     */
+    message: string;
+};
+
+/**
+ * MonitoringRuleResponse
+ */
+export type MonitoringRuleResponse = {
+    /**
+     * Areaid
+     */
+    areaId: string;
+    /**
+     * Areaname
+     */
+    areaName: string;
+    /**
+     * Cooldownminutes
+     */
+    cooldownMinutes: number;
+    /**
+     * Createdat
+     */
+    createdAt: string;
+    dataMode: DataMode;
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Isactive
+     */
+    isActive: boolean;
+    /**
+     * Lastalertat
+     */
+    lastAlertAt: string | null;
+    /**
+     * Lastconditionmet
+     */
+    lastConditionMet: boolean | null;
+    /**
+     * Lastevaluatedat
+     */
+    lastEvaluatedAt: string | null;
+    /**
+     * Lastobservedvaluecelsius
+     */
+    lastObservedValueCelsius: number | null;
+    /**
+     * Lastwindowend
+     */
+    lastWindowEnd: string | null;
+    /**
+     * Lastwindowstart
+     */
+    lastWindowStart: string | null;
+    metric: MonitoringMetric;
+    /**
+     * Name
+     */
+    name: string;
+    operator: ComparisonOperator;
+    /**
+     * Resolutionmeters
+     */
+    resolutionMeters: number;
+    /**
+     * Thresholdcelsius
+     */
+    thresholdCelsius: number;
+    /**
+     * Updatedat
+     */
+    updatedAt: string;
+    /**
+     * Windowdays
+     */
+    windowDays: number;
+};
+
+/**
+ * MonitoringRuleUpdate
+ */
+export type MonitoringRuleUpdate = {
+    /**
+     * Areaid
+     */
+    areaId?: string | null;
+    /**
+     * Cooldownminutes
+     */
+    cooldownMinutes?: number | null;
+    dataMode?: DataMode | null;
+    /**
+     * Isactive
+     */
+    isActive?: boolean | null;
+    metric?: MonitoringMetric | null;
+    /**
+     * Name
+     */
+    name?: string | null;
+    operator?: ComparisonOperator | null;
+    /**
+     * Resolutionmeters
+     */
+    resolutionMeters?: number | null;
+    /**
+     * Thresholdcelsius
+     */
+    thresholdCelsius?: number | null;
+    /**
+     * Windowdays
+     */
+    windowDays?: number | null;
+};
+
+/**
  * PaginationMetaModel
  */
 export type PaginationMetaModel = {
@@ -833,6 +1261,23 @@ export type RegisterRequest = {
 };
 
 /**
+ * SuppressedReason
+ */
+export type SuppressedReason = 'none' | 'duplicate_window' | 'cooldown' | 'condition_not_met';
+
+/**
+ * UnreadCountResponse
+ */
+export type UnreadCountResponse = {
+    /**
+     * Unreadcount
+     *
+     * The caller's unread alerts.
+     */
+    unreadCount: number;
+};
+
+/**
  * UserResponse
  */
 export type UserResponse = {
@@ -863,6 +1308,200 @@ export type UserResponse = {
      */
     updatedAt: string;
 };
+
+export type ListAlertsApiV1AlertsGetData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Sort
+         *
+         * Sort field; a leading - means descending.
+         */
+        sort?: 'createdAt' | '-createdAt';
+        /**
+         * Read
+         *
+         * true for read alerts only, false for unread only.
+         */
+        read?: boolean | null;
+        /**
+         * Ruleid
+         *
+         * Only alerts raised by this rule.
+         */
+        ruleId?: string | null;
+        /**
+         * Page
+         *
+         * Page number, starting at 1.
+         */
+        page?: number;
+        /**
+         * Limit
+         *
+         * Maximum items per page.
+         */
+        limit?: number;
+    };
+    url: '/api/v1/alerts';
+};
+
+export type ListAlertsApiV1AlertsGetErrors = {
+    /**
+     * VALIDATION_ERROR: page, limit, sort, read, or ruleId outside the allowed values.
+     */
+    400: ErrorEnvelope;
+    /**
+     * UNAUTHORIZED: access token missing, invalid, or expired.
+     */
+    401: ErrorEnvelope;
+    /**
+     * RATE_LIMITED: too many requests.
+     */
+    429: ErrorEnvelope;
+    /**
+     * INTERNAL_ERROR: an unexpected error occurred.
+     */
+    500: ErrorEnvelope;
+};
+
+export type ListAlertsApiV1AlertsGetError = ListAlertsApiV1AlertsGetErrors[keyof ListAlertsApiV1AlertsGetErrors];
+
+export type ListAlertsApiV1AlertsGetResponses = {
+    /**
+     * Page of alerts with pagination metadata.
+     */
+    200: EnvelopeListAlertResponse;
+};
+
+export type ListAlertsApiV1AlertsGetResponse = ListAlertsApiV1AlertsGetResponses[keyof ListAlertsApiV1AlertsGetResponses];
+
+export type MarkAllAlertsReadApiV1AlertsMarkAllReadPostData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/alerts/mark-all-read';
+};
+
+export type MarkAllAlertsReadApiV1AlertsMarkAllReadPostErrors = {
+    /**
+     * VALIDATION_ERROR: a body was sent.
+     */
+    400: ErrorEnvelope;
+    /**
+     * UNAUTHORIZED: access token missing, invalid, or expired.
+     */
+    401: ErrorEnvelope;
+    /**
+     * PAYLOAD_TOO_LARGE: the request body exceeds the size limit.
+     */
+    413: ErrorEnvelope;
+    /**
+     * RATE_LIMITED: too many requests.
+     */
+    429: ErrorEnvelope;
+    /**
+     * INTERNAL_ERROR: an unexpected error occurred.
+     */
+    500: ErrorEnvelope;
+};
+
+export type MarkAllAlertsReadApiV1AlertsMarkAllReadPostError = MarkAllAlertsReadApiV1AlertsMarkAllReadPostErrors[keyof MarkAllAlertsReadApiV1AlertsMarkAllReadPostErrors];
+
+export type MarkAllAlertsReadApiV1AlertsMarkAllReadPostResponses = {
+    /**
+     * Alerts marked as read.
+     */
+    200: EnvelopeMarkAllReadResponse;
+};
+
+export type MarkAllAlertsReadApiV1AlertsMarkAllReadPostResponse = MarkAllAlertsReadApiV1AlertsMarkAllReadPostResponses[keyof MarkAllAlertsReadApiV1AlertsMarkAllReadPostResponses];
+
+export type GetUnreadCountApiV1AlertsUnreadCountGetData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/alerts/unread-count';
+};
+
+export type GetUnreadCountApiV1AlertsUnreadCountGetErrors = {
+    /**
+     * UNAUTHORIZED: access token missing, invalid, or expired.
+     */
+    401: ErrorEnvelope;
+    /**
+     * RATE_LIMITED: too many requests.
+     */
+    429: ErrorEnvelope;
+    /**
+     * INTERNAL_ERROR: an unexpected error occurred.
+     */
+    500: ErrorEnvelope;
+};
+
+export type GetUnreadCountApiV1AlertsUnreadCountGetError = GetUnreadCountApiV1AlertsUnreadCountGetErrors[keyof GetUnreadCountApiV1AlertsUnreadCountGetErrors];
+
+export type GetUnreadCountApiV1AlertsUnreadCountGetResponses = {
+    /**
+     * Unread alert count.
+     */
+    200: EnvelopeUnreadCountResponse;
+};
+
+export type GetUnreadCountApiV1AlertsUnreadCountGetResponse = GetUnreadCountApiV1AlertsUnreadCountGetResponses[keyof GetUnreadCountApiV1AlertsUnreadCountGetResponses];
+
+export type MarkAlertReadApiV1AlertsAlertIdReadPatchData = {
+    body?: never;
+    path: {
+        /**
+         * Alertid
+         *
+         * Alert ID.
+         */
+        alertId: string;
+    };
+    query?: never;
+    url: '/api/v1/alerts/{alertId}/read';
+};
+
+export type MarkAlertReadApiV1AlertsAlertIdReadPatchErrors = {
+    /**
+     * VALIDATION_ERROR: alertId is not a valid UUID, or a body was sent.
+     */
+    400: ErrorEnvelope;
+    /**
+     * UNAUTHORIZED: access token missing, invalid, or expired.
+     */
+    401: ErrorEnvelope;
+    /**
+     * NOT_FOUND: no such alert, or it belongs to another user; the two are indistinguishable.
+     */
+    404: ErrorEnvelope;
+    /**
+     * PAYLOAD_TOO_LARGE: the request body exceeds the size limit.
+     */
+    413: ErrorEnvelope;
+    /**
+     * RATE_LIMITED: too many requests.
+     */
+    429: ErrorEnvelope;
+    /**
+     * INTERNAL_ERROR: an unexpected error occurred.
+     */
+    500: ErrorEnvelope;
+};
+
+export type MarkAlertReadApiV1AlertsAlertIdReadPatchError = MarkAlertReadApiV1AlertsAlertIdReadPatchErrors[keyof MarkAlertReadApiV1AlertsAlertIdReadPatchErrors];
+
+export type MarkAlertReadApiV1AlertsAlertIdReadPatchResponses = {
+    /**
+     * The alert, now read.
+     */
+    200: EnvelopeAlertResponse;
+};
+
+export type MarkAlertReadApiV1AlertsAlertIdReadPatchResponse = MarkAlertReadApiV1AlertsAlertIdReadPatchResponses[keyof MarkAlertReadApiV1AlertsAlertIdReadPatchResponses];
 
 export type ListAnalysesApiV1AnalysesGetData = {
     body?: never;
@@ -1546,3 +2185,344 @@ export type RegisterApiV1AuthRegisterPostResponses = {
 };
 
 export type RegisterApiV1AuthRegisterPostResponse = RegisterApiV1AuthRegisterPostResponses[keyof RegisterApiV1AuthRegisterPostResponses];
+
+export type ListMonitoringRulesApiV1MonitoringRulesGetData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Sort
+         *
+         * Sort field; a leading - means descending.
+         */
+        sort?: 'createdAt' | '-createdAt' | 'name' | '-name';
+        /**
+         * Isactive
+         *
+         * Only active or only inactive rules.
+         */
+        isActive?: boolean | null;
+        /**
+         * Areaid
+         *
+         * Only rules for this area.
+         */
+        areaId?: string | null;
+        /**
+         * Page
+         *
+         * Page number, starting at 1.
+         */
+        page?: number;
+        /**
+         * Limit
+         *
+         * Maximum items per page.
+         */
+        limit?: number;
+    };
+    url: '/api/v1/monitoring-rules';
+};
+
+export type ListMonitoringRulesApiV1MonitoringRulesGetErrors = {
+    /**
+     * VALIDATION_ERROR: page, limit, sort, isActive, or areaId outside the allowed values.
+     */
+    400: ErrorEnvelope;
+    /**
+     * UNAUTHORIZED: access token missing, invalid, or expired.
+     */
+    401: ErrorEnvelope;
+    /**
+     * RATE_LIMITED: too many requests.
+     */
+    429: ErrorEnvelope;
+    /**
+     * INTERNAL_ERROR: an unexpected error occurred.
+     */
+    500: ErrorEnvelope;
+};
+
+export type ListMonitoringRulesApiV1MonitoringRulesGetError = ListMonitoringRulesApiV1MonitoringRulesGetErrors[keyof ListMonitoringRulesApiV1MonitoringRulesGetErrors];
+
+export type ListMonitoringRulesApiV1MonitoringRulesGetResponses = {
+    /**
+     * Page of monitoring rules with pagination metadata.
+     */
+    200: EnvelopeListMonitoringRuleResponse;
+};
+
+export type ListMonitoringRulesApiV1MonitoringRulesGetResponse = ListMonitoringRulesApiV1MonitoringRulesGetResponses[keyof ListMonitoringRulesApiV1MonitoringRulesGetResponses];
+
+export type CreateMonitoringRuleApiV1MonitoringRulesPostData = {
+    body: MonitoringRuleCreate;
+    path?: never;
+    query?: never;
+    url: '/api/v1/monitoring-rules';
+};
+
+export type CreateMonitoringRuleApiV1MonitoringRulesPostErrors = {
+    /**
+     * VALIDATION_ERROR: the request failed validation; details name the fields.
+     */
+    400: ErrorEnvelope;
+    /**
+     * UNAUTHORIZED: access token missing, invalid, or expired.
+     */
+    401: ErrorEnvelope;
+    /**
+     * NOT_FOUND: no such area, or it belongs to another user; the two are indistinguishable.
+     */
+    404: ErrorEnvelope;
+    /**
+     * LIMIT_EXCEEDED: the caller already has the maximum active monitoring rules.
+     */
+    409: ErrorEnvelope;
+    /**
+     * PAYLOAD_TOO_LARGE: the request body exceeds the size limit.
+     */
+    413: ErrorEnvelope;
+    /**
+     * UNSUPPORTED_MEDIA_TYPE: Content-Type must be application/json.
+     */
+    415: ErrorEnvelope;
+    /**
+     * RATE_LIMITED: too many requests.
+     */
+    429: ErrorEnvelope;
+    /**
+     * INTERNAL_ERROR: an unexpected error occurred.
+     */
+    500: ErrorEnvelope;
+};
+
+export type CreateMonitoringRuleApiV1MonitoringRulesPostError = CreateMonitoringRuleApiV1MonitoringRulesPostErrors[keyof CreateMonitoringRuleApiV1MonitoringRulesPostErrors];
+
+export type CreateMonitoringRuleApiV1MonitoringRulesPostResponses = {
+    /**
+     * Monitoring rule created.
+     */
+    201: EnvelopeMonitoringRuleResponse;
+};
+
+export type CreateMonitoringRuleApiV1MonitoringRulesPostResponse = CreateMonitoringRuleApiV1MonitoringRulesPostResponses[keyof CreateMonitoringRuleApiV1MonitoringRulesPostResponses];
+
+export type DeleteMonitoringRuleApiV1MonitoringRulesRuleIdDeleteData = {
+    body?: never;
+    path: {
+        /**
+         * Ruleid
+         *
+         * Monitoring rule ID.
+         */
+        ruleId: string;
+    };
+    query?: never;
+    url: '/api/v1/monitoring-rules/{ruleId}';
+};
+
+export type DeleteMonitoringRuleApiV1MonitoringRulesRuleIdDeleteErrors = {
+    /**
+     * VALIDATION_ERROR: ruleId is not a valid UUID, or a body was sent.
+     */
+    400: ErrorEnvelope;
+    /**
+     * UNAUTHORIZED: access token missing, invalid, or expired.
+     */
+    401: ErrorEnvelope;
+    /**
+     * NOT_FOUND: no such monitoring rule, or it belongs to another user; the two are indistinguishable.
+     */
+    404: ErrorEnvelope;
+    /**
+     * PAYLOAD_TOO_LARGE: the request body exceeds the size limit.
+     */
+    413: ErrorEnvelope;
+    /**
+     * RATE_LIMITED: too many requests.
+     */
+    429: ErrorEnvelope;
+    /**
+     * INTERNAL_ERROR: an unexpected error occurred.
+     */
+    500: ErrorEnvelope;
+};
+
+export type DeleteMonitoringRuleApiV1MonitoringRulesRuleIdDeleteError = DeleteMonitoringRuleApiV1MonitoringRulesRuleIdDeleteErrors[keyof DeleteMonitoringRuleApiV1MonitoringRulesRuleIdDeleteErrors];
+
+export type DeleteMonitoringRuleApiV1MonitoringRulesRuleIdDeleteResponses = {
+    /**
+     * Monitoring rule deleted; confirmation message returned.
+     */
+    200: EnvelopeMonitoringRuleDeleteResponse;
+};
+
+export type DeleteMonitoringRuleApiV1MonitoringRulesRuleIdDeleteResponse = DeleteMonitoringRuleApiV1MonitoringRulesRuleIdDeleteResponses[keyof DeleteMonitoringRuleApiV1MonitoringRulesRuleIdDeleteResponses];
+
+export type GetMonitoringRuleApiV1MonitoringRulesRuleIdGetData = {
+    body?: never;
+    path: {
+        /**
+         * Ruleid
+         *
+         * Monitoring rule ID.
+         */
+        ruleId: string;
+    };
+    query?: never;
+    url: '/api/v1/monitoring-rules/{ruleId}';
+};
+
+export type GetMonitoringRuleApiV1MonitoringRulesRuleIdGetErrors = {
+    /**
+     * VALIDATION_ERROR: ruleId is not a valid UUID.
+     */
+    400: ErrorEnvelope;
+    /**
+     * UNAUTHORIZED: access token missing, invalid, or expired.
+     */
+    401: ErrorEnvelope;
+    /**
+     * NOT_FOUND: no such monitoring rule, or it belongs to another user; the two are indistinguishable.
+     */
+    404: ErrorEnvelope;
+    /**
+     * RATE_LIMITED: too many requests.
+     */
+    429: ErrorEnvelope;
+    /**
+     * INTERNAL_ERROR: an unexpected error occurred.
+     */
+    500: ErrorEnvelope;
+};
+
+export type GetMonitoringRuleApiV1MonitoringRulesRuleIdGetError = GetMonitoringRuleApiV1MonitoringRulesRuleIdGetErrors[keyof GetMonitoringRuleApiV1MonitoringRulesRuleIdGetErrors];
+
+export type GetMonitoringRuleApiV1MonitoringRulesRuleIdGetResponses = {
+    /**
+     * The monitoring rule.
+     */
+    200: EnvelopeMonitoringRuleResponse;
+};
+
+export type GetMonitoringRuleApiV1MonitoringRulesRuleIdGetResponse = GetMonitoringRuleApiV1MonitoringRulesRuleIdGetResponses[keyof GetMonitoringRuleApiV1MonitoringRulesRuleIdGetResponses];
+
+export type UpdateMonitoringRuleApiV1MonitoringRulesRuleIdPatchData = {
+    body: MonitoringRuleUpdate;
+    path: {
+        /**
+         * Ruleid
+         *
+         * Monitoring rule ID.
+         */
+        ruleId: string;
+    };
+    query?: never;
+    url: '/api/v1/monitoring-rules/{ruleId}';
+};
+
+export type UpdateMonitoringRuleApiV1MonitoringRulesRuleIdPatchErrors = {
+    /**
+     * VALIDATION_ERROR: the request failed validation; details name the fields.
+     */
+    400: ErrorEnvelope;
+    /**
+     * UNAUTHORIZED: access token missing, invalid, or expired.
+     */
+    401: ErrorEnvelope;
+    /**
+     * NOT_FOUND: no such monitoring rule, or it belongs to another user; the two are indistinguishable. NOT_FOUND: no such area, or it belongs to another user; the two are indistinguishable.
+     */
+    404: ErrorEnvelope;
+    /**
+     * LIMIT_EXCEEDED: activating would exceed the maximum active monitoring rules.
+     */
+    409: ErrorEnvelope;
+    /**
+     * PAYLOAD_TOO_LARGE: the request body exceeds the size limit.
+     */
+    413: ErrorEnvelope;
+    /**
+     * UNSUPPORTED_MEDIA_TYPE: Content-Type must be application/json.
+     */
+    415: ErrorEnvelope;
+    /**
+     * RATE_LIMITED: too many requests.
+     */
+    429: ErrorEnvelope;
+    /**
+     * INTERNAL_ERROR: an unexpected error occurred.
+     */
+    500: ErrorEnvelope;
+};
+
+export type UpdateMonitoringRuleApiV1MonitoringRulesRuleIdPatchError = UpdateMonitoringRuleApiV1MonitoringRulesRuleIdPatchErrors[keyof UpdateMonitoringRuleApiV1MonitoringRulesRuleIdPatchErrors];
+
+export type UpdateMonitoringRuleApiV1MonitoringRulesRuleIdPatchResponses = {
+    /**
+     * The updated monitoring rule.
+     */
+    200: EnvelopeMonitoringRuleResponse;
+};
+
+export type UpdateMonitoringRuleApiV1MonitoringRulesRuleIdPatchResponse = UpdateMonitoringRuleApiV1MonitoringRulesRuleIdPatchResponses[keyof UpdateMonitoringRuleApiV1MonitoringRulesRuleIdPatchResponses];
+
+export type EvaluateMonitoringRuleApiV1MonitoringRulesRuleIdEvaluatePostData = {
+    body?: never;
+    path: {
+        /**
+         * Ruleid
+         *
+         * Monitoring rule ID.
+         */
+        ruleId: string;
+    };
+    query?: never;
+    url: '/api/v1/monitoring-rules/{ruleId}/evaluate';
+};
+
+export type EvaluateMonitoringRuleApiV1MonitoringRulesRuleIdEvaluatePostErrors = {
+    /**
+     * VALIDATION_ERROR: ruleId is not a valid UUID, a body was sent, or the stored area geometry is unusable (INVALID_GEOMETRY).
+     */
+    400: ErrorEnvelope;
+    /**
+     * UNAUTHORIZED: access token missing, invalid, or expired.
+     */
+    401: ErrorEnvelope;
+    /**
+     * NOT_FOUND: no such monitoring rule, or it belongs to another user; the two are indistinguishable.
+     */
+    404: ErrorEnvelope;
+    /**
+     * INVALID_STATE: the rule is inactive, or it changed during evaluation. LIMIT_EXCEEDED: the grid would exceed the cell cap.
+     */
+    409: ErrorEnvelope;
+    /**
+     * PAYLOAD_TOO_LARGE: the request body exceeds the size limit.
+     */
+    413: ErrorEnvelope;
+    /**
+     * RATE_LIMITED: too many requests.
+     */
+    429: ErrorEnvelope;
+    /**
+     * INTERNAL_ERROR: an unexpected error occurred.
+     */
+    500: ErrorEnvelope;
+    /**
+     * PROVIDER_UNAVAILABLE: weather data could not be fetched; hybrid mode never falls back silently to synthetic data.
+     */
+    503: ErrorEnvelope;
+};
+
+export type EvaluateMonitoringRuleApiV1MonitoringRulesRuleIdEvaluatePostError = EvaluateMonitoringRuleApiV1MonitoringRulesRuleIdEvaluatePostErrors[keyof EvaluateMonitoringRuleApiV1MonitoringRulesRuleIdEvaluatePostErrors];
+
+export type EvaluateMonitoringRuleApiV1MonitoringRulesRuleIdEvaluatePostResponses = {
+    /**
+     * The rule after evaluation, with the evaluation outcome.
+     */
+    200: EnvelopeMonitoringEvaluationResponse;
+};
+
+export type EvaluateMonitoringRuleApiV1MonitoringRulesRuleIdEvaluatePostResponse = EvaluateMonitoringRuleApiV1MonitoringRulesRuleIdEvaluatePostResponses[keyof EvaluateMonitoringRuleApiV1MonitoringRulesRuleIdEvaluatePostResponses];

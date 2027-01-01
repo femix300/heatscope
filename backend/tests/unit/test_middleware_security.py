@@ -530,3 +530,27 @@ async def test_cors_preflight_allows_the_request_id_header(settings: Settings) -
     allowed = response.headers["access-control-allow-headers"].lower()
     assert "authorization" in allowed
     assert "x-request-id" in allowed
+
+
+async def test_monitoring_evaluate_bucket_is_per_user_and_specific(settings: Settings) -> None:
+    limited = with_limits(
+        settings,
+        rate_limit_default_per_minute=100,
+        rate_limit_monitoring_evaluate_per_hour=2,
+    )
+    token = create_access_token(limited, uuid.uuid4(), "user")
+    other_token = create_access_token(limited, uuid.uuid4(), "user")
+    path = f"/api/v1/monitoring-rules/{uuid.uuid4()}/evaluate"
+    async with client_for(make_app(limited)) as client:
+        headers = {"Authorization": f"Bearer {token}"}
+        first = await client.post(path, headers=headers)
+        # The specific bucket is last, so its limit is the one reported.
+        # Counting happens in middleware, before route validation, so even
+        # a rule ID that will 404 consumes the bucket.
+        assert first.headers["x-ratelimit-limit"] == "2"
+        assert (await client.post(path, headers=headers)).status_code == 200
+        assert (await client.post(path, headers=headers)).status_code == 429
+        # Rule reads and other users are unaffected by the evaluate bucket.
+        assert (await client.get("/api/v1/monitoring-rules", headers=headers)).status_code == 200
+        other = await client.post(path, headers={"Authorization": f"Bearer {other_token}"})
+        assert other.status_code == 200

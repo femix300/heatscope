@@ -41,6 +41,7 @@ from app.db.session import create_engine, create_session_factory
 from app.modules.analyses.router import router as analyses_router
 from app.modules.areas.router import router as areas_router
 from app.modules.auth.router import router as auth_router
+from app.modules.monitoring.router import alerts_router, rules_router
 from app.workers.celery_app import create_celery_app
 
 logger = get_logger("app.main")
@@ -79,6 +80,10 @@ def create_app(
                 "name": "analyses",
                 "description": "Async heat analyses: submit, poll, and fetch results.",
             },
+            {
+                "name": "monitoring",
+                "description": "Monitoring rules and threshold alerts.",
+            },
         ],
         lifespan=lifespan,
     )
@@ -105,6 +110,8 @@ def create_app(
     api_router.include_router(auth_router)
     api_router.include_router(areas_router)
     api_router.include_router(analyses_router)
+    api_router.include_router(rules_router)
+    api_router.include_router(alerts_router)
     app.include_router(api_router, prefix=resolved_settings.api_v1_prefix)
     _install_openapi(app, resolved_settings)
     return app

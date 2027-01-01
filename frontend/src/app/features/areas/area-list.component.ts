@@ -180,6 +180,14 @@ const PAGE_LIMIT = 10;
                           </a>
                           <a
                             class="button button-secondary"
+                            routerLink="/monitoring/new"
+                            [queryParams]="{ areaId: area.id }"
+                            [attr.aria-label]="'New monitoring rule for ' + area.name"
+                          >
+                            Monitor
+                          </a>
+                          <a
+                            class="button button-secondary"
                             [routerLink]="['/areas', area.id, 'edit']"
                             [attr.aria-label]="'Edit ' + area.name"
                           >
