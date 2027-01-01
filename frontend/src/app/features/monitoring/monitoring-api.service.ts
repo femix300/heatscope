@@ -77,7 +77,7 @@ export class MonitoringApiService {
     return this.http
       .post<Envelope<MonitoringEvaluateResult>>(
         `${this.rulesUrl}/${encodeURIComponent(ruleId)}/evaluate`,
-        {},
+        null,
       )
       .pipe(map((response) => response.data));
   }
@@ -110,7 +110,10 @@ export class MonitoringApiService {
 
   markAlertRead(alertId: string): Observable<MonitoringAlert> {
     return this.http
-      .patch<Envelope<MonitoringAlert>>(`${this.alertsUrl}/${encodeURIComponent(alertId)}/read`, {})
+      .patch<Envelope<MonitoringAlert>>(
+        `${this.alertsUrl}/${encodeURIComponent(alertId)}/read`,
+        null,
+      )
       .pipe(map((response) => response.data));
   }
 
@@ -118,7 +121,7 @@ export class MonitoringApiService {
     return this.http
       .post<Envelope<{ updatedCount?: number; markedRead?: number; count?: number }>>(
         `${this.alertsUrl}/mark-all-read`,
-        {},
+        null,
       )
       .pipe(
         map((response) => ({
