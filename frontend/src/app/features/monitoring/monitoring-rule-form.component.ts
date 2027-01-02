@@ -375,6 +375,7 @@ const ERROR_IDS = {
     }
     .mode-option input,
     .toggle-label input {
+      flex: none;
       margin-top: 0.25rem;
     }
     .mode-explanation {

@@ -243,7 +243,9 @@ textarea:focus-visible,
   font-weight: 600;
 }
 
-.field input,
+/* Radios/checkboxes keep their natural size; width: 100% would stretch the
+   control and push option text out of alignment. */
+.field input:not([type='radio']):not([type='checkbox']),
 .field select,
 .field textarea {
   width: 100%;

@@ -260,6 +260,7 @@ interface DataModeOption {
       cursor: pointer;
     }
     .mode-option input {
+      flex: none;
       margin-top: 0.25rem;
     }
     .mode-explanation {
