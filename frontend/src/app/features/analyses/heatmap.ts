@@ -85,9 +85,9 @@ export function cellStyle(properties: CellProperties): CellStyle {
   const color = BAND_COLORS[properties.heatBand];
   const style: CellStyle = {
     color,
-    weight: 1,
+    weight: 1.5,
     fillColor: color,
-    fillOpacity: 0.65,
+    fillOpacity: 0.5,
   };
   if (properties.containsSynthetic) {
     // Dashed outlines keep synthetic cells distinguishable without relying on colour alone.

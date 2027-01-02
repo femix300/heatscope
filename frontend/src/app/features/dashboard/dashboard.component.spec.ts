@@ -103,6 +103,7 @@ async function renderDashboard(areas: AreaResponse[], analyses: AnalysisResponse
     results: vi.fn(() => of(results)),
   };
   const areasApi = { list: vi.fn(() => of(page(areas, areas.length))) };
+  const monitoringApi = { unreadCount: vi.fn(() => of(3)) };
   const user = signal<{ id: string; displayName: string; email: string } | null>({
     id: 'user-1',
     displayName: 'Peter',
@@ -116,7 +117,7 @@ async function renderDashboard(areas: AreaResponse[], analyses: AnalysisResponse
       { provide: AnalysesApiService, useValue: analysesApi },
       {
         provide: MonitoringApiService,
-        useValue: { listRules: () => of(page([], 4)), unreadCount: () => of(3) },
+        useValue: monitoringApi,
       },
       { provide: UnreadAlertsState, useValue: { count: signal(3), set: vi.fn() } },
       { provide: AuthService, useValue: { user } },
@@ -124,7 +125,7 @@ async function renderDashboard(areas: AreaResponse[], analyses: AnalysisResponse
   }).compileComponents();
   const fixture = TestBed.createComponent(DashboardComponent);
   fixture.detectChanges();
-  return { fixture, user, areasApi, analysesApi };
+  return { fixture, user, areasApi, analysesApi, monitoringApi };
 }
 
 describe('DashboardComponent', () => {
@@ -134,14 +135,21 @@ describe('DashboardComponent', () => {
     expect(text).toContain('Shomolu');
     expect(text).toContain('December heat');
     expect(text).toContain('Hybrid: real baseline + synthetic variation');
-    expect(text).toContain('Queued or running');
-    expect(text).toContain('Monitoring rules');
+    expect(text).not.toContain('Queued or running');
+    expect(text).not.toContain('Heat bands by cell mean temperature');
     expect(text).toContain('Unread alerts');
     expect(text).toContain('2');
     expect(text).toContain('Latest analysis');
     expect(text).toContain('32.4');
     expect(text).toContain('Area-weighted mean temperature');
     expect(text).toContain('View full provenance');
+  });
+
+  it('only requests data the dashboard renders', async () => {
+    const { analysesApi, monitoringApi } = await renderDashboard([area], [analysis]);
+    // Recent list plus latest-succeeded hero lookup; no status-count calls.
+    expect(analysesApi.list).toHaveBeenCalledTimes(2);
+    expect(monitoringApi.unreadCount).toHaveBeenCalledTimes(1);
   });
 
   it('shows empty states with creation links', async () => {

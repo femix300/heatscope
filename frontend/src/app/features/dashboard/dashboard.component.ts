@@ -31,10 +31,6 @@ import { formatDateTime, formatNumber } from '../../shared/format';
 interface DashboardData {
   areasTotal: number;
   analysesTotal: number;
-  succeeded: number;
-  inProgress: number;
-  failed: number;
-  monitoringRules: number | null;
   unreadAlerts: number | null;
   recentAreas: AreaResponse[];
   recentAnalyses: AnalysisResponse[];
@@ -59,8 +55,6 @@ interface HeroAnalysis {
             @if (user(); as currentUser) {
               Signed in as {{ currentUser.displayName ?? currentUser.email }}.
             }
-            Areas you have drawn and the heat analyses run over them. Synthetic and hybrid results
-            are labelled wherever they appear.
           </p>
         </div>
         <div class="actions">
@@ -97,6 +91,7 @@ interface HeroAnalysis {
                 [dataMode]="hero.results.dataMode"
                 [containsSynthetic]="hero.results.provenance.containsSynthetic"
                 [heatThresholds]="hero.results.statistics.heatThresholds ?? null"
+                [compact]="true"
               />
             </div>
             <div class="hero-stats">
@@ -133,15 +128,11 @@ interface HeroAnalysis {
                 </div>
               </dl>
               <p class="row-labels">
-                <app-analysis-status [status]="hero.analysis.status" />
                 <app-data-mode-label [mode]="hero.analysis.dataMode" />
               </p>
               <div class="method-strip">
                 <span class="method-label">Method</span>
-                <span>
-                  {{ hero.results.provenance.provider }} · {{ hero.results.provenance.dataset }} ·
-                  retrieved {{ formatDateTime(hero.results.provenance.retrievedAt) }} UTC
-                </span>
+                <span>{{ hero.results.provenance.dataset }}</span>
                 <a [routerLink]="['/analyses', hero.analysis.id]">View full provenance</a>
               </div>
             </div>
@@ -167,22 +158,6 @@ interface HeroAnalysis {
             <span class="count-value mono">{{ dashboard.analysesTotal }}</span>
             <span class="count-label">Analyses</span>
           </article>
-          <article class="count">
-            <span class="count-value mono">{{ dashboard.succeeded }}</span>
-            <span class="count-label">Succeeded</span>
-          </article>
-          <article class="count">
-            <span class="count-value mono">{{ dashboard.inProgress }}</span>
-            <span class="count-label">Queued or running</span>
-          </article>
-          <article class="count">
-            <span class="count-value mono">{{ dashboard.failed }}</span>
-            <span class="count-label">Failed</span>
-          </article>
-          <a class="count count-link" routerLink="/monitoring">
-            <span class="count-value mono">{{ dashboard.monitoringRules ?? '—' }}</span>
-            <span class="count-label">Monitoring rules</span>
-          </a>
           <a class="count count-link" routerLink="/monitoring" [queryParams]="{ tab: 'alerts' }">
             <span class="count-value mono">{{ dashboard.unreadAlerts ?? '—' }}</span>
             <span class="count-label">Unread alerts</span>
@@ -250,7 +225,6 @@ interface HeroAnalysis {
                       </span>
                       <span class="row-labels">
                         <app-analysis-status [status]="analysis.status" />
-                        <app-data-mode-label [mode]="analysis.dataMode" />
                       </span>
                     </div>
                   </li>
@@ -392,7 +366,7 @@ interface HeroAnalysis {
     }
     .counts {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+      grid-template-columns: repeat(3, 1fr);
       margin-bottom: 1.25rem;
       border: 1px solid var(--border);
       border-radius: var(--radius);
@@ -409,7 +383,7 @@ interface HeroAnalysis {
       border-right: 0;
     }
     .count-value {
-      font-size: 1.7rem;
+      font-size: 1.35rem;
       font-weight: 600;
       line-height: 1;
     }
@@ -582,21 +556,14 @@ export class DashboardComponent implements OnInit {
     forkJoin({
       areas: this.areasApi.list({ page: 1, limit: 5, sort: '-createdAt' }),
       analyses: this.analysesApi.list({ page: 1, limit: 5, sort: '-createdAt' }),
-      succeeded: this.analysesApi.list({ page: 1, limit: 1, status: 'succeeded' }),
-      queued: this.analysesApi.list({ page: 1, limit: 1, status: 'queued' }),
-      running: this.analysesApi.list({ page: 1, limit: 1, status: 'running' }),
-      failed: this.analysesApi.list({ page: 1, limit: 1, status: 'failed' }),
       latestSucceeded: this.analysesApi.list({
         page: 1,
         limit: 1,
         status: 'succeeded',
         sort: '-createdAt',
       }),
-      // Monitoring counts degrade to an em dash rather than failing the
+      // The unread count degrades to an em dash rather than failing the
       // whole dashboard if that part of the API is unavailable.
-      monitoringRules: this.monitoringApi
-        .listRules({ page: 1, limit: 1 })
-        .pipe(catchError(() => of(null))),
       unreadAlerts: this.monitoringApi.unreadCount().pipe(catchError(() => of(null))),
     })
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -608,10 +575,6 @@ export class DashboardComponent implements OnInit {
           this.data.set({
             areasTotal: result.areas.pagination.total,
             analysesTotal: result.analyses.pagination.total,
-            succeeded: result.succeeded.pagination.total,
-            inProgress: result.queued.pagination.total + result.running.pagination.total,
-            failed: result.failed.pagination.total,
-            monitoringRules: result.monitoringRules?.pagination.total ?? null,
             unreadAlerts: result.unreadAlerts,
             recentAreas: result.areas.items,
             recentAnalyses: result.analyses.items,

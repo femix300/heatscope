@@ -31,28 +31,30 @@ import { cellPopupLines, cellStyle, heatmapLegend, syntheticNote } from './heatm
       @if (mapError(); as message) {
         <p class="alert alert-warning" role="alert">{{ message }}</p>
       }
-      <figcaption class="legend">
-        <h3>Heat bands by cell mean temperature</h3>
-        <ul>
-          @for (entry of legend(); track entry.band) {
-            <li>
-              <span class="swatch" [style.background]="entry.color" aria-hidden="true"></span>
-              <strong>{{ entry.label }}</strong>
-              @if (entry.threshold) {
-                {{ entry.threshold }}
-              }
-            </li>
+      @if (!compact()) {
+        <figcaption class="legend">
+          <h3>Heat bands by cell mean temperature</h3>
+          <ul>
+            @for (entry of legend(); track entry.band) {
+              <li>
+                <span class="swatch" [style.background]="entry.color" aria-hidden="true"></span>
+                <strong>{{ entry.label }}</strong>
+                @if (entry.threshold) {
+                  {{ entry.threshold }}
+                }
+              </li>
+            }
+          </ul>
+          @if (!heatThresholds()) {
+            <p class="synthetic-note">
+              Heat-band thresholds were not recorded for this older analysis, so bands are shown by
+              name only.
+            </p>
           }
-        </ul>
-        @if (!heatThresholds()) {
-          <p class="synthetic-note">
-            Heat-band thresholds were not recorded for this older analysis, so bands are shown by
-            name only.
-          </p>
-        }
-        <p class="synthetic-note">{{ note() }}</p>
-        <p class="hint">Select a cell on the map for its mean, minimum, maximum, and area.</p>
-      </figcaption>
+          <p class="synthetic-note">{{ note() }}</p>
+          <p class="hint">Select a cell on the map for its mean, minimum, maximum, and area.</p>
+        </figcaption>
+      }
     </figure>
   `,
   styles: `
@@ -81,7 +83,7 @@ import { cellPopupLines, cellStyle, heatmapLegend, syntheticNote } from './heatm
     /* Inverting OSM tiles keeps the basemap dark without changing provider
        or attribution; heat cells are a separate overlay pane. */
     :host ::ng-deep .leaflet-tile-pane {
-      filter: invert(90%) hue-rotate(180deg) saturate(0.35) brightness(0.92) contrast(0.95);
+      filter: invert(86%) hue-rotate(180deg) saturate(0.45) brightness(1.18) contrast(1.02);
     }
     :host ::ng-deep .leaflet-tooltip {
       border-color: #2a2a2a;
@@ -177,6 +179,9 @@ export class AnalysisHeatmapComponent implements AfterViewInit {
   readonly dataMode = input.required<DataMode>();
   readonly containsSynthetic = input.required<boolean>();
   readonly heatThresholds = input<HeatThresholds | null>(null);
+  // Compact hides the full legend where a summary surface (dashboard hero)
+  // already labels the data mode; analysis detail keeps the full legend.
+  readonly compact = input(false);
 
   private readonly destroyRef = inject(DestroyRef);
   private readonly mapContainer = viewChild.required<ElementRef<HTMLElement>>('mapContainer');
@@ -186,10 +191,14 @@ export class AnalysisHeatmapComponent implements AfterViewInit {
   protected readonly note = computed(() =>
     syntheticNote(this.dataMode(), this.containsSynthetic()),
   );
-  protected readonly mapLabel = computed(
-    () =>
-      `Heatmap of ${this.heatmap().features.length} grid cells coloured by heat band. ${this.note()} A table with the same results follows the map.`,
-  );
+  protected readonly mapLabel = computed(() => {
+    const summary = `Heatmap of ${this.heatmap().features.length} grid cells coloured by heat band. ${this.note()}`;
+    // Compact surfaces have no legend or results table; the surrounding
+    // summary and its link to the full analysis carry that information.
+    return this.compact()
+      ? `${summary} Open the full analysis for the legend and results table.`
+      : `${summary} A table with the same results follows the map.`;
+  });
 
   private leaflet: Leaflet | null = null;
   private map: LeafletMap | null = null;
@@ -248,13 +257,15 @@ export class AnalysisHeatmapComponent implements AfterViewInit {
       this.layer.addTo(this.map);
       const bounds = this.layer.getBounds();
       if (bounds.isValid()) {
-        this.map.fitBounds(bounds, { padding: [16, 16] });
+        this.map.fitBounds(bounds, { padding: [56, 56], maxZoom: 15 });
       }
       this.mapError.set(null);
     } catch {
       if (!this.destroyed) {
         this.mapError.set(
-          'The map could not be drawn in this browser. The legend above and the results table below carry the same information.',
+          this.compact()
+            ? 'The map could not be drawn in this browser. The summary beside it carries the key figures; open the full analysis for the legend and results table.'
+            : 'The map could not be drawn in this browser. The legend above and the results table below carry the same information.',
         );
       }
     }
@@ -262,7 +273,7 @@ export class AnalysisHeatmapComponent implements AfterViewInit {
 
   private createMap(L: Leaflet): LeafletMap {
     const map = L.map(this.mapContainer().nativeElement, { scrollWheelZoom: false });
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       attribution:
         '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
       maxZoom: 19,
