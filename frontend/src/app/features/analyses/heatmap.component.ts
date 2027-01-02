@@ -56,30 +56,80 @@ import { cellPopupLines, cellStyle, heatmapLegend, syntheticNote } from './heatm
     </figure>
   `,
   styles: `
+    :host {
+      --hs-text: var(--text, var(--ink, #f0f0f0));
+      --hs-muted: var(--muted, #b8b8b8);
+      --hs-accent: var(--accent, #e8ff47);
+      --hs-border: var(--border, #2a2a2a);
+      --hs-display: var(--font-display, 'Bricolage Grotesque', Inter, system-ui, sans-serif);
+      --hs-body: var(--font-body, Inter, system-ui, sans-serif);
+      --hs-mono: var(--font-mono, 'IBM Plex Mono', ui-monospace, monospace);
+      display: block;
+      color: var(--hs-text);
+      font-family: var(--hs-body);
+    }
     .heatmap {
       margin: 0;
     }
     .map {
       height: 26rem;
-      border: 1px solid var(--border);
-      border-radius: 12px;
+      border: 1px solid var(--hs-border);
+      border-radius: 14px;
       overflow: hidden;
-      background: var(--surface-muted);
+      background: #141414;
+    }
+    /* Inverting OSM tiles keeps the basemap dark without changing provider
+       or attribution; heat cells are a separate overlay pane. */
+    :host ::ng-deep .leaflet-tile-pane {
+      filter: invert(90%) hue-rotate(180deg) saturate(0.35) brightness(0.92) contrast(0.95);
+    }
+    :host ::ng-deep .leaflet-tooltip {
+      border-color: #2a2a2a;
+      background: #1c1c1c;
+      color: #f0f0f0;
+    }
+    /* Heat cells fade in as Leaflet draws them, briefly staggered. */
+    :host ::ng-deep .leaflet-overlay-pane path {
+      animation: hs-cell-in 450ms ease-out both;
+    }
+    :host ::ng-deep .leaflet-overlay-pane path:nth-of-type(2) {
+      animation-delay: 40ms;
+    }
+    :host ::ng-deep .leaflet-overlay-pane path:nth-of-type(3) {
+      animation-delay: 80ms;
+    }
+    :host ::ng-deep .leaflet-overlay-pane path:nth-of-type(4) {
+      animation-delay: 120ms;
+    }
+    :host ::ng-deep .leaflet-overlay-pane path:nth-of-type(5) {
+      animation-delay: 160ms;
+    }
+    :host ::ng-deep .leaflet-overlay-pane path:nth-of-type(n + 6) {
+      animation-delay: 200ms;
+    }
+    @keyframes hs-cell-in {
+      from {
+        opacity: 0;
+      }
     }
     .legend {
-      margin-top: 0.9rem;
+      margin-top: 1rem;
     }
     .legend h3 {
-      margin: 0 0 0.5rem;
-      font-size: 0.98rem;
+      margin: 0 0 0.6rem;
+      font-family: var(--hs-display);
+      font-size: 1rem;
+      letter-spacing: -0.02em;
     }
     .legend ul {
       display: flex;
       flex-wrap: wrap;
-      gap: 0.5rem 1.2rem;
+      gap: 0.55rem 1.3rem;
       margin: 0;
       padding: 0;
       list-style: none;
+      font-family: var(--hs-mono);
+      font-size: 0.85rem;
     }
     .legend li {
       display: inline-flex;
@@ -89,16 +139,35 @@ import { cellPopupLines, cellStyle, heatmapLegend, syntheticNote } from './heatm
     .swatch {
       width: 1rem;
       height: 1rem;
-      border: 1px solid rgb(23 32 43 / 35%);
+      border: 1px solid rgb(240 240 240 / 35%);
       border-radius: 4px;
     }
     .synthetic-note {
-      margin: 0.7rem 0 0.3rem;
+      margin: 0.8rem 0 0.3rem;
+      color: #fcd34d;
       font-weight: 650;
+    }
+    .hint {
+      color: var(--hs-muted);
+      font-size: 0.88rem;
+    }
+    .alert {
+      border-radius: 14px;
+      padding: 0.9rem 1rem;
+    }
+    .alert-warning {
+      border: 1px solid rgb(245 158 11 / 55%);
+      background: rgb(245 158 11 / 12%);
+      color: #fcd34d;
     }
     @media (max-width: 720px) {
       .map {
         height: 20rem;
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      :host ::ng-deep .leaflet-overlay-pane path {
+        animation: none !important;
       }
     }
   `,

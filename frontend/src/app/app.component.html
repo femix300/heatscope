@@ -1,43 +1,44 @@
 @if (isAuthenticated()) {
   <header class="app-header">
-    <a class="brand" routerLink="/dashboard" aria-label="HeatScope dashboard">
-      <span class="brand-mark" aria-hidden="true"></span>
-      <span>HeatScope</span>
-    </a>
-    <nav class="main-nav" aria-label="Main navigation">
-      <a routerLink="/dashboard" routerLinkActive="active">Dashboard</a>
-      <a routerLink="/areas" routerLinkActive="active">Areas</a>
-      <a routerLink="/analyses" routerLinkActive="active">Analyses</a>
-      <a routerLink="/analyses/new" routerLinkActive="active">New analysis</a>
-      <a
-        routerLink="/monitoring"
-        routerLinkActive="active"
-        class="nav-monitoring"
-        [attr.aria-label]="
-          unreadAlerts() && unreadAlerts()! > 0
-            ? 'Monitoring, ' + unreadAlerts() + ' unread alerts'
-            : 'Monitoring'
-        "
-      >
-        Monitoring
-        @if (unreadAlerts(); as count) {
-          @if (count > 0) {
-            <span class="unread-badge" aria-hidden="true">{{ count }}</span>
-          }
-        }
+    <div class="header-inner">
+      <a class="brand" routerLink="/dashboard" aria-label="HeatScope dashboard">
+        <app-brand />
       </a>
-      <a routerLink="/settings/api-keys" routerLinkActive="active">API keys</a>
-    </nav>
-    <div class="account">
-      <span class="account-name">{{ displayName() }}</span>
-      <button
-        type="button"
-        class="button button-secondary logout"
-        [disabled]="loggingOut()"
-        (click)="logout()"
-      >
-        {{ loggingOut() ? 'Logging out...' : 'Log out' }}
-      </button>
+      <nav class="main-nav" aria-label="Main navigation">
+        <a routerLink="/dashboard" routerLinkActive="active">Dashboard</a>
+        <a routerLink="/areas" routerLinkActive="active">Areas</a>
+        <a routerLink="/analyses" routerLinkActive="active">Analyses</a>
+        <a routerLink="/analyses/new" routerLinkActive="active">New analysis</a>
+        <a
+          routerLink="/monitoring"
+          routerLinkActive="active"
+          class="nav-monitoring"
+          [attr.aria-label]="
+            unreadAlerts() && unreadAlerts()! > 0
+              ? 'Monitoring, ' + unreadAlerts() + ' unread alerts'
+              : 'Monitoring'
+          "
+        >
+          Monitoring
+          @if (unreadAlerts(); as count) {
+            @if (count > 0) {
+              <span class="unread-badge" aria-hidden="true">{{ count }}</span>
+            }
+          }
+        </a>
+        <a routerLink="/settings/api-keys" routerLinkActive="active">API keys</a>
+      </nav>
+      <div class="account">
+        <span class="account-name">{{ displayName() }}</span>
+        <button
+          type="button"
+          class="button button-secondary logout"
+          [disabled]="loggingOut()"
+          (click)="logout()"
+        >
+          {{ loggingOut() ? 'Logging out...' : 'Log out' }}
+        </button>
+      </div>
     </div>
   </header>
   @if (logoutError(); as message) {
@@ -47,3 +48,13 @@
 <main>
   <router-outlet />
 </main>
+@if (isAuthenticated()) {
+  <footer class="app-footer">
+    <div class="footer-inner">
+      <app-brand />
+      <p class="footer-note">
+        Real, synthetic, and hybrid values are labelled wherever they appear.
+      </p>
+    </div>
+  </footer>
+}

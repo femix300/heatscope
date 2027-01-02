@@ -47,30 +47,81 @@ function modeSubtext(mode: DataMode): string {
     : `${dataModeLabel(mode)} — includes labelled synthetic values`;
 }
 
+// Canvas cannot read CSS variables, so chart colours mirror the dark tokens.
+const CHART_TEXT = '#f0f0f0';
+const CHART_MUTED = '#b8b8b8';
+const CHART_GRID = '#2a2a2a';
+const CHART_MONO = "'IBM Plex Mono', ui-monospace, monospace";
+
+function chartTitle(text: string, mode: DataMode) {
+  return {
+    text,
+    subtext: modeSubtext(mode),
+    left: 'left' as const,
+    textStyle: { color: CHART_TEXT, fontSize: 15, fontWeight: 600 as const },
+    subtextStyle: { color: CHART_MUTED, fontFamily: CHART_MONO, fontSize: 11 },
+  };
+}
+
+function chartTooltip() {
+  return {
+    trigger: 'axis' as const,
+    axisPointer: { type: 'shadow' as const },
+    backgroundColor: '#1c1c1c',
+    borderColor: CHART_GRID,
+    textStyle: { color: CHART_TEXT, fontFamily: CHART_MONO },
+  };
+}
+
+function categoryAxis(data: string[], rotate = 0) {
+  return {
+    type: 'category' as const,
+    data,
+    axisLabel: { interval: 0, rotate, color: CHART_MUTED, fontFamily: CHART_MONO, fontSize: 11 },
+    axisLine: { lineStyle: { color: CHART_GRID } },
+    axisTick: { lineStyle: { color: CHART_GRID } },
+  };
+}
+
+function valueAxis(extra: Record<string, unknown>) {
+  return {
+    type: 'value' as const,
+    ...extra,
+    nameTextStyle: { color: CHART_MUTED, fontFamily: CHART_MONO, fontSize: 11 },
+    axisLabel: { color: CHART_MUTED, fontFamily: CHART_MONO, fontSize: 11 },
+    splitLine: { lineStyle: { color: CHART_GRID } },
+  };
+}
+
+const barLabel = {
+  show: true,
+  position: 'top' as const,
+  color: CHART_TEXT,
+  fontFamily: CHART_MONO,
+  fontSize: 11,
+};
+
 export function bandCountsOption(
   statistics: AnalysisStatistics,
   mode: DataMode,
 ): EChartsCoreOption {
   const data = bandCountData(statistics);
   return {
-    title: { text: 'Cells per heat band', subtext: modeSubtext(mode), left: 'left' },
-    tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+    animationDuration: 400,
+    title: chartTitle('Cells per heat band', mode),
+    tooltip: chartTooltip(),
     grid: { left: 48, right: 16, top: 72, bottom: 64 },
-    xAxis: {
-      type: 'category',
-      data: data.map((datum) => datum.label),
-      axisLabel: { interval: 0, rotate: 0 },
-    },
-    yAxis: { type: 'value', name: 'Cells', minInterval: 1 },
+    xAxis: categoryAxis(data.map((datum) => datum.label)),
+    yAxis: valueAxis({ name: 'Cells', minInterval: 1 }),
     series: [
       {
         name: 'Cell count',
         type: 'bar',
         data: data.map((datum) => ({
           value: datum.count,
-          itemStyle: { color: datum.color },
+          itemStyle: { color: datum.color, borderRadius: [4, 4, 0, 0] },
         })),
-        label: { show: true, position: 'top' },
+        label: barLabel,
       },
     ],
     aria: {
@@ -93,24 +144,21 @@ export function temperatureOption(
     Math.ceil(Math.max(0, ...data.map((datum) => datum.celsius))),
   );
   return {
-    title: { text: 'Temperature summary (°C)', subtext: modeSubtext(mode), left: 'left' },
-    tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+    animationDuration: 400,
+    title: chartTitle('Temperature summary (°C)', mode),
+    tooltip: chartTooltip(),
     grid: { left: 48, right: 16, top: 72, bottom: 72 },
-    xAxis: {
-      type: 'category',
-      data: data.map((datum) => datum.label),
-      axisLabel: { interval: 0 },
-    },
+    xAxis: categoryAxis(data.map((datum) => datum.label)),
     // Bars start at zero so differences are not exaggerated; the axis only
     // extends below zero when the data does.
-    yAxis: { type: 'value', name: '°C', scale: false, min: axisMin, max: axisMax },
+    yAxis: valueAxis({ name: '°C', scale: false, min: axisMin, max: axisMax }),
     series: [
       {
         name: 'Temperature (°C)',
         type: 'bar',
         data: data.map((datum) => datum.celsius),
-        itemStyle: { color: '#0f766e' },
-        label: { show: true, position: 'top', formatter: '{c} °C' },
+        itemStyle: { color: '#e8ff47', borderRadius: [4, 4, 0, 0] },
+        label: { ...barLabel, formatter: '{c} °C' },
       },
     ],
     aria: {

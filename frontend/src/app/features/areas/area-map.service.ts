@@ -31,7 +31,7 @@ const LAGOS: [number, number] = [6.5244, 3.3792];
 const OSM_TILE_URL = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
 const OSM_ATTRIBUTION =
   '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
-const POLYGON_STYLE = { color: '#0f766e', weight: 2, fillColor: '#0f766e', fillOpacity: 0.18 };
+const POLYGON_STYLE = { color: '#e8ff47', weight: 2, fillColor: '#e8ff47', fillOpacity: 0.18 };
 
 @Injectable({ providedIn: 'root' })
 export class AreaMapService {
@@ -117,7 +117,7 @@ export class AreaMapService {
         for (const point of points) {
           L.circleMarker(point, {
             radius: 5,
-            color: '#ffffff',
+            color: '#0a0a0a',
             weight: 2,
             fillColor: POLYGON_STYLE.color,
             fillOpacity: 1,

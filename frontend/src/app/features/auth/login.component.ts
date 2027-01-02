@@ -12,6 +12,7 @@ import { finalize } from 'rxjs';
 
 import { apiErrorMessage } from '../../core/api-error';
 import { AuthService } from '../../core/auth.service';
+import { BrandComponent } from '../../shared/brand.component';
 import {
   applyServerFieldErrors,
   clearServerErrors,
@@ -23,7 +24,7 @@ import {
 
 @Component({
   selector: 'app-login',
-  imports: [ReactiveFormsModule, RouterLink],
+  imports: [ReactiveFormsModule, RouterLink, BrandComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './login.component.html',
   styleUrl: './auth-page.css',
