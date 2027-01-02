@@ -106,5 +106,12 @@ export const routes: Routes = [
       ),
     title: 'Edit monitoring rule | HeatScope',
   },
+  {
+    path: 'settings/api-keys',
+    canActivate: [authGuard],
+    loadComponent: () =>
+      import('./features/settings/api-keys.component').then((module) => module.ApiKeysComponent),
+    title: 'API keys | HeatScope',
+  },
   { path: '**', redirectTo: 'dashboard' },
 ];

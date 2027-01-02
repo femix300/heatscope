@@ -1,4 +1,4 @@
-import { HttpClient, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpParams, type HttpResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable, map } from 'rxjs';
 
@@ -61,5 +61,17 @@ export class AnalysesApiService {
         `${this.baseUrl}/${encodeURIComponent(analysisId)}/results`,
       )
       .pipe(map((response) => response.data));
+  }
+
+  // The export endpoint needs the Authorization header the auth interceptor
+  // adds, so it cannot be a plain anchor download: fetch the file as a blob
+  // and let the caller save it. The full response is returned so the caller
+  // can honour the server's Content-Disposition filename.
+  exportAnalysis(analysisId: string, format: 'csv' | 'json'): Observable<HttpResponse<Blob>> {
+    return this.http.get(`${this.baseUrl}/${encodeURIComponent(analysisId)}/export`, {
+      params: new HttpParams().set('format', format),
+      responseType: 'blob',
+      observe: 'response',
+    });
   }
 }
