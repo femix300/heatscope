@@ -94,6 +94,9 @@ class Settings(BaseSettings):
     monitoring_evaluation_interval_minutes: int = Field(default=60, ge=5, le=10080)
     monitoring_evaluation_batch_size: int = Field(default=50, ge=1, le=50)
     monitoring_max_active_rules_per_user: int = Field(default=20, ge=1, le=20)
+    # Ceiling is canonical like the monitoring cap: config may lower the
+    # number of live credentials per account, never raise it past 50.
+    api_keys_max_active_per_user: int = Field(default=10, ge=1, le=50)
     alert_cooldown_minutes: int = Field(default=360, ge=0, le=10080)
 
     jwt_secret_key: str = Field(min_length=32)

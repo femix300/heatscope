@@ -70,6 +70,7 @@ _KEY_VALUE_PATTERN = re.compile(
     r"authorization|cookie|secret|api[_-]?key|password_hash|token_hash|hash|"
     r"email)['\"]?\s*[:=]\s*)(?:'[^']*'|\"[^\"]*\"|[^\s,;&}\]]+)"
 )
+_API_KEY_PATTERN = re.compile(r"\bhs_live_[A-Za-z0-9_-]+\b")
 _EMAIL_PATTERN = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
 
 
@@ -90,6 +91,7 @@ def redact_text(text: str) -> str:
     text = _ARGON2_PATTERN.sub(REDACTED, text)
     text = _BEARER_PATTERN.sub(f"Bearer {REDACTED}", text)
     text = _JWT_PATTERN.sub(REDACTED, text)
+    text = _API_KEY_PATTERN.sub(REDACTED, text)
     text = _KEY_VALUE_PATTERN.sub(rf"\g<1>{REDACTED}", text)
     return _EMAIL_PATTERN.sub(REDACTED, text)
 

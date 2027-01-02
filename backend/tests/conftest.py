@@ -108,6 +108,7 @@ def settings() -> Settings:
         celery_worker_concurrency=2,
         analysis_max_retries=3,
         monitoring_evaluation_interval_minutes=60,
+        api_keys_max_active_per_user=10,
         alert_cooldown_minutes=360,
         jwt_secret_key="test-only-secret-key-with-enough-length-0123456789",
         jwt_algorithm="HS256",
