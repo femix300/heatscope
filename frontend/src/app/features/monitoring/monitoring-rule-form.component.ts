@@ -356,9 +356,9 @@ const ERROR_IDS = {
       gap: 1rem;
     }
     .mode-fieldset {
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 1rem;
+      border: 0;
+      border-top: 1px solid var(--border);
+      padding: 1.1rem 0 0;
     }
     .mode-fieldset legend {
       padding: 0 0.35rem;
@@ -436,11 +436,8 @@ const ERROR_IDS = {
     }
     .empty-state,
     .loading-state {
-      padding: clamp(2rem, 6vw, 3.5rem) clamp(1.25rem, 4vw, 2.5rem);
+      padding: clamp(2rem, 6vw, 3rem) 0;
       text-align: left;
-    }
-    .empty-state {
-      border-style: dashed;
     }
     .empty-state h2,
     .empty-state h3,
@@ -510,9 +507,9 @@ const ERROR_IDS = {
     }
     .mode-fieldset,
     .coordinate-entry {
-      border: 1px solid var(--hs-border);
-      border-radius: 14px;
-      padding: 1.1rem;
+      border: 0;
+      border-top: 1px solid var(--border);
+      padding: 1.1rem 0 0;
     }
     .mode-option,
     .toggle-label {

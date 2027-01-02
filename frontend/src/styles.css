@@ -92,14 +92,11 @@ textarea:focus-visible,
   font-family: var(--font-mono);
 }
 
-.eyebrow {
-  margin: 0 0 0.6rem;
-  color: var(--accent);
-  font-family: var(--font-mono);
-  font-size: 0.72rem;
-  font-weight: 600;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+.quiet-label {
+  margin: 0 0 0.5rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+  font-weight: 550;
 }
 
 @keyframes rise {
@@ -166,21 +163,17 @@ textarea:focus-visible,
   line-height: 1.6;
 }
 
+/* Sections are separated by hairlines and spacing. Only form and map
+   panels keep a bordered surface, where the box groups real controls. */
 .card {
+  background: transparent;
+}
+
+.card.form-card,
+.card.map-card {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--surface);
-}
-
-a.card {
-  transition:
-    transform var(--motion),
-    border-color var(--motion);
-}
-
-a.card:hover {
-  border-color: var(--border-strong);
-  transform: translateY(-2px);
 }
 
 .button {
@@ -323,8 +316,9 @@ a.card:hover {
 
 .empty-state,
 .loading-state {
-  padding: 2.5rem 1.5rem;
-  text-align: center;
+  padding: 2rem 0;
+  border-top: 1px solid var(--border);
+  text-align: left;
 }
 
 .empty-state h2,
@@ -354,7 +348,7 @@ th {
   font-family: var(--font-mono);
   font-size: 0.72rem;
   font-weight: 600;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
 }
 

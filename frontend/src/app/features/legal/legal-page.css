@@ -1,0 +1,77 @@
+.legal-page {
+  width: min(760px, 100%);
+  margin: 0 auto;
+  padding: clamp(2rem, 6vw, 4rem) clamp(1rem, 4vw, 2rem) 4rem;
+  animation: rise 240ms ease both;
+}
+
+.brand {
+  display: inline-flex;
+  text-decoration: none;
+}
+
+.legal-page h1 {
+  margin: clamp(2rem, 6vh, 3.5rem) 0 1rem;
+  font-size: clamp(2.4rem, 6vw, 3.6rem);
+  font-weight: 750;
+  line-height: 1;
+  letter-spacing: -0.035em;
+}
+
+.legal-intro {
+  margin: 0;
+  color: var(--muted);
+  font-size: 1.08rem;
+  line-height: 1.65;
+}
+
+.legal-updated {
+  margin: 1rem 0 0;
+  color: var(--faint);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+}
+
+.legal-body {
+  margin-top: 2.5rem;
+  border-top: 1px solid var(--border);
+}
+
+h2 {
+  margin: 2.25rem 0 0.6rem;
+  font-size: 1.35rem;
+  font-weight: 700;
+}
+
+p,
+li {
+  color: var(--muted);
+  line-height: 1.7;
+}
+
+p {
+  margin: 0 0 0.9rem;
+}
+
+ul {
+  margin: 0 0 0.9rem;
+  padding-left: 1.2rem;
+}
+
+li {
+  margin-bottom: 0.4rem;
+}
+
+li::marker {
+  color: var(--accent);
+}
+
+.legal-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+  margin-top: 3rem;
+  border-top: 1px solid var(--border);
+  padding-top: 1.5rem;
+  font-weight: 600;
+}

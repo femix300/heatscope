@@ -20,6 +20,18 @@ export const routes: Routes = [
     title: 'Create account | HeatScope',
   },
   {
+    path: 'terms',
+    loadComponent: () =>
+      import('./features/legal/terms.component').then((module) => module.TermsComponent),
+    title: 'Terms of use | HeatScope',
+  },
+  {
+    path: 'privacy',
+    loadComponent: () =>
+      import('./features/legal/privacy.component').then((module) => module.PrivacyComponent),
+    title: 'Privacy policy | HeatScope',
+  },
+  {
     path: 'dashboard',
     canActivate: [authGuard],
     loadComponent: () =>

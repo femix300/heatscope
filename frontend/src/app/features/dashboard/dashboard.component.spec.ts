@@ -143,6 +143,14 @@ describe('DashboardComponent', () => {
     expect(text).toContain('32.4');
     expect(text).toContain('Area-weighted mean temperature');
     expect(text).toContain('View full provenance');
+    // Counts live in the recent-section headers, not a separate banner.
+    expect(text).toContain('1 total');
+    expect(text).toContain('7 total');
+    expect(text).toContain('Unread alerts: 3');
+    expect(text).not.toContain('Overview');
+    expect(text).not.toContain('Method');
+    // The hero states its data mode once, in the provenance line.
+    expect(text.split('Hybrid: real baseline + synthetic variation')).toHaveLength(2);
   });
 
   it('only requests data the dashboard renders', async () => {

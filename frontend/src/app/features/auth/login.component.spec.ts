@@ -43,6 +43,16 @@ function setup(queryParams: Record<string, string> = {}) {
 }
 
 describe('LoginComponent', () => {
+  it('keeps the editorial intro without eyebrow or numbered points', () => {
+    const { fixture } = setup();
+    const text = fixture.nativeElement.textContent ?? '';
+    expect(text).toContain('Lagos is heating up.');
+    expect(text).toContain('Synthetic spatial variation always labelled');
+    expect(text).not.toContain('Urban heat intelligence');
+    expect(fixture.nativeElement.querySelector('.point-index')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.eyebrow')).toBeNull();
+  });
+
   it('accepts a password shorter than the registration minimum', () => {
     const { auth, component } = setup();
     component.form.setValue({ email: 'ada@example.com', password: 'short' });

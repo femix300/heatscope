@@ -93,7 +93,7 @@ const EXPIRY_OPTIONS: readonly { value: string; label: string }[] = [
         </section>
       }
 
-      <section class="card panel" aria-labelledby="create-heading">
+      <section class="card panel form-card" aria-labelledby="create-heading">
         <h2 id="create-heading">Create a key</h2>
         <form [formGroup]="form" (ngSubmit)="submit()" novalidate>
           <div class="field">
@@ -259,14 +259,19 @@ const EXPIRY_OPTIONS: readonly { value: string; label: string }[] = [
   `,
   styles: `
     .panel {
-      padding: 1.3rem;
+      padding: 1.3rem 0;
       margin-bottom: 1rem;
+    }
+    .panel.form-card {
+      padding: 1.3rem;
     }
     .panel h2 {
       margin-top: 0;
     }
     .reveal {
-      border-color: #f2c94c;
+      border: 1px solid #f2c94c;
+      border-radius: 14px;
+      padding: 1.3rem;
     }
     .reveal-row {
       display: flex;
@@ -364,11 +369,8 @@ const EXPIRY_OPTIONS: readonly { value: string; label: string }[] = [
     }
     .empty-state,
     .loading-state {
-      padding: clamp(2rem, 6vw, 3.5rem) clamp(1.25rem, 4vw, 2.5rem);
+      padding: clamp(2rem, 6vw, 3rem) 0;
       text-align: left;
-    }
-    .empty-state {
-      border-style: dashed;
     }
     .empty-state h2,
     .empty-state h3,
@@ -433,11 +435,16 @@ const EXPIRY_OPTIONS: readonly { value: string; label: string }[] = [
 
     .panel {
       max-width: 52rem;
-      padding: clamp(1.3rem, 3.5vw, 2rem);
+      padding: clamp(1.3rem, 3.5vw, 2rem) 0;
       margin-bottom: 1.25rem;
+    }
+    .panel.form-card,
+    .panel.reveal {
+      padding: clamp(1.3rem, 3.5vw, 2rem);
     }
     .reveal {
       border-color: rgb(245 158 11 / 60%);
+      background: var(--hs-surface);
       animation: hs-slide-in 220ms ease-out both;
     }
     .reveal-row input {
