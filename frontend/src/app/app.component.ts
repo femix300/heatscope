@@ -14,10 +14,11 @@ import { filter, finalize } from 'rxjs';
 
 import { AuthService } from './core/auth.service';
 import { UnreadAlertsState } from './features/monitoring/monitoring-api.service';
+import { BrandComponent } from './shared/brand.component';
 
 @Component({
   selector: 'app-root',
-  imports: [RouterLink, RouterLinkActive, RouterOutlet],
+  imports: [RouterLink, RouterLinkActive, RouterOutlet, BrandComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './app.component.html',
   styleUrl: './app.component.css',

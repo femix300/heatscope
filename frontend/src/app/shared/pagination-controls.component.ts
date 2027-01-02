@@ -24,7 +24,9 @@ import type { PaginationMetaModel } from '../api/generated/types.gen';
         >
           Previous
         </button>
-        <span>Page {{ pagination().page }} of {{ pagination().totalPages }}</span>
+        <span class="page-label"
+          >Page {{ pagination().page }} of {{ pagination().totalPages }}</span
+        >
         <button
           type="button"
           class="button button-secondary"
@@ -44,6 +46,14 @@ import type { PaginationMetaModel } from '../api/generated/types.gen';
       gap: 0.75rem;
       margin-top: 1rem;
       color: var(--muted);
+      font-size: 0.9rem;
+    }
+    .page-label {
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+    }
+    .pagination .button {
+      min-height: 2.35rem;
       font-size: 0.9rem;
     }
   `,
