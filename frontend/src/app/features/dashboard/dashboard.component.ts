@@ -59,8 +59,6 @@ interface HeroAnalysis {
             @if (user(); as currentUser) {
               Signed in as {{ currentUser.displayName ?? currentUser.email }}.
             }
-            Areas you have drawn and the heat analyses run over them. Synthetic and hybrid results
-            are labelled wherever they appear.
           </p>
         </div>
         <div class="actions">
@@ -97,6 +95,7 @@ interface HeroAnalysis {
                 [dataMode]="hero.results.dataMode"
                 [containsSynthetic]="hero.results.provenance.containsSynthetic"
                 [heatThresholds]="hero.results.statistics.heatThresholds ?? null"
+                [compact]="true"
               />
             </div>
             <div class="hero-stats">
@@ -133,15 +132,11 @@ interface HeroAnalysis {
                 </div>
               </dl>
               <p class="row-labels">
-                <app-analysis-status [status]="hero.analysis.status" />
                 <app-data-mode-label [mode]="hero.analysis.dataMode" />
               </p>
               <div class="method-strip">
                 <span class="method-label">Method</span>
-                <span>
-                  {{ hero.results.provenance.provider }} · {{ hero.results.provenance.dataset }} ·
-                  retrieved {{ formatDateTime(hero.results.provenance.retrievedAt) }} UTC
-                </span>
+                <span>{{ hero.results.provenance.dataset }}</span>
                 <a [routerLink]="['/analyses', hero.analysis.id]">View full provenance</a>
               </div>
             </div>
@@ -167,22 +162,6 @@ interface HeroAnalysis {
             <span class="count-value mono">{{ dashboard.analysesTotal }}</span>
             <span class="count-label">Analyses</span>
           </article>
-          <article class="count">
-            <span class="count-value mono">{{ dashboard.succeeded }}</span>
-            <span class="count-label">Succeeded</span>
-          </article>
-          <article class="count">
-            <span class="count-value mono">{{ dashboard.inProgress }}</span>
-            <span class="count-label">Queued or running</span>
-          </article>
-          <article class="count">
-            <span class="count-value mono">{{ dashboard.failed }}</span>
-            <span class="count-label">Failed</span>
-          </article>
-          <a class="count count-link" routerLink="/monitoring">
-            <span class="count-value mono">{{ dashboard.monitoringRules ?? '—' }}</span>
-            <span class="count-label">Monitoring rules</span>
-          </a>
           <a class="count count-link" routerLink="/monitoring" [queryParams]="{ tab: 'alerts' }">
             <span class="count-value mono">{{ dashboard.unreadAlerts ?? '—' }}</span>
             <span class="count-label">Unread alerts</span>
@@ -250,7 +229,6 @@ interface HeroAnalysis {
                       </span>
                       <span class="row-labels">
                         <app-analysis-status [status]="analysis.status" />
-                        <app-data-mode-label [mode]="analysis.dataMode" />
                       </span>
                     </div>
                   </li>
@@ -392,7 +370,7 @@ interface HeroAnalysis {
     }
     .counts {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+      grid-template-columns: repeat(3, 1fr);
       margin-bottom: 1.25rem;
       border: 1px solid var(--border);
       border-radius: var(--radius);
@@ -409,7 +387,7 @@ interface HeroAnalysis {
       border-right: 0;
     }
     .count-value {
-      font-size: 1.7rem;
+      font-size: 1.35rem;
       font-weight: 600;
       line-height: 1;
     }

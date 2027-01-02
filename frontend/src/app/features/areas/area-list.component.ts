@@ -417,7 +417,7 @@ const PAGE_LIMIT = 10;
     /* Inverting OSM tiles keeps the basemap dark without changing provider
        or attribution; overlay polygons/cells are a separate pane. */
     :host ::ng-deep .leaflet-tile-pane {
-      filter: invert(90%) hue-rotate(180deg) saturate(0.35) brightness(0.92) contrast(0.95);
+      filter: invert(86%) hue-rotate(180deg) saturate(0.45) brightness(1.18) contrast(1.02);
     }
     :host ::ng-deep .leaflet-tooltip {
       border-color: #2a2a2a;

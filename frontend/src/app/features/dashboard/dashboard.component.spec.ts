@@ -134,8 +134,8 @@ describe('DashboardComponent', () => {
     expect(text).toContain('Shomolu');
     expect(text).toContain('December heat');
     expect(text).toContain('Hybrid: real baseline + synthetic variation');
-    expect(text).toContain('Queued or running');
-    expect(text).toContain('Monitoring rules');
+    expect(text).not.toContain('Queued or running');
+    expect(text).not.toContain('Heat bands by cell mean temperature');
     expect(text).toContain('Unread alerts');
     expect(text).toContain('2');
     expect(text).toContain('Latest analysis');
