@@ -161,6 +161,10 @@ describe('AnalysisDetailComponent', () => {
     expect(text).toContain('Heat bands by cell mean temperature');
     expect(text).toContain('33 °C to below 36 °C');
     expect(text).not.toContain('thresholds were not recorded');
+    expect(text).toContain('Provenance');
+    expect(text).not.toContain('Method');
+    // Provenance facts are stated once, not repeated in a summary line.
+    expect(text.split('open-meteo')).toHaveLength(2);
     expect(api.results).toHaveBeenCalledTimes(1);
     expect(api.get).toHaveBeenCalledTimes(1);
     fixture.destroy();

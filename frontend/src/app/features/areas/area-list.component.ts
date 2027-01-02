@@ -340,11 +340,8 @@ const PAGE_LIMIT = 10;
     }
     .empty-state,
     .loading-state {
-      padding: clamp(2rem, 6vw, 3.5rem) clamp(1.25rem, 4vw, 2.5rem);
+      padding: clamp(2rem, 6vw, 3rem) 0;
       text-align: left;
-    }
-    .empty-state {
-      border-style: dashed;
     }
     .empty-state h2,
     .empty-state h3,

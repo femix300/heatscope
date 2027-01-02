@@ -162,6 +162,15 @@ export function provenanceContainsSynthetic(provenance: Record<string, unknown> 
   return provenance?.['containsSynthetic'] === true;
 }
 
+/**
+ * Whether the provenance block itself renders the synthetic field. Partial
+ * provenance can show provider/dataset without it, so suppressing the
+ * standalone synthetic label must key off this field, not off any lines.
+ */
+export function provenanceShowsSyntheticField(provenance: Record<string, unknown> | null): boolean {
+  return provenanceLines(provenance).some((line) => line.label === 'Contains synthetic data');
+}
+
 export function cooldownLabel(minutes: number): string {
   if (minutes === 0) {
     return 'No cooldown';

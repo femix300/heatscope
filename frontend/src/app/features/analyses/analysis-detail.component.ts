@@ -15,10 +15,7 @@ import { Subscription } from 'rxjs';
 import type { AnalysisResponse, AnalysisResultsResponse } from '../../api/generated/types.gen';
 import { apiErrorMessage } from '../../core/api-error';
 import { AnalysesApiService } from '../../core/api/analyses-api.service';
-import {
-  AnalysisStatusComponent,
-  DataModeLabelComponent,
-} from '../../shared/analysis-status.component';
+import { AnalysisStatusComponent } from '../../shared/analysis-status.component';
 import {
   dataModeLabel,
   formatDateTime,
@@ -40,13 +37,7 @@ import { ResultsChartsComponent } from './results-charts.component';
 
 @Component({
   selector: 'app-analysis-detail',
-  imports: [
-    RouterLink,
-    AnalysisStatusComponent,
-    DataModeLabelComponent,
-    AnalysisHeatmapComponent,
-    ResultsChartsComponent,
-  ],
+  imports: [RouterLink, AnalysisStatusComponent, AnalysisHeatmapComponent, ResultsChartsComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <main class="page">
@@ -64,7 +55,6 @@ import { ResultsChartsComponent } from './results-charts.component';
         @if (analysis(); as current) {
           <div class="header-labels">
             <app-analysis-status [status]="current.status" />
-            <app-data-mode-label [mode]="current.dataMode" />
           </div>
         }
       </header>
@@ -174,8 +164,8 @@ import { ResultsChartsComponent } from './results-charts.component';
           <section class="card panel" aria-labelledby="export-heading">
             <h2 id="export-heading">Export</h2>
             <p class="muted">
-              Download this analysis, including its statistics, provenance, and grid cells.
-              Synthetic and hybrid values stay labelled in the export.
+              Download this analysis with its statistics and grid cells. Synthetic and hybrid values
+              stay labelled in the export.
             </p>
             <div class="export-actions">
               <button
@@ -217,14 +207,6 @@ import { ResultsChartsComponent } from './results-charts.component';
           } @else if (results(); as result) {
             <section class="card panel" aria-labelledby="results-heading">
               <h2 id="results-heading">Results</h2>
-              <p class="muted">
-                {{ dataModeLabel(result.dataMode) }}.
-                @if (result.provenance.containsSynthetic) {
-                  These results contain synthetic values, labelled here and on the map.
-                } @else {
-                  These results contain no synthetic values.
-                }
-              </p>
 
               <dl class="facts stats">
                 <div>
@@ -293,20 +275,8 @@ import { ResultsChartsComponent } from './results-charts.component';
                 </table>
               </div>
 
-              <section class="method-strip" aria-labelledby="provenance-heading">
-                <div class="method-head">
-                  <p class="method-label">Method</p>
-                  <h3 id="provenance-heading">Provenance</h3>
-                </div>
-                <p class="method-summary">
-                  {{ result.provenance.provider }} · {{ result.provenance.dataset }} ·
-                  {{ dataModeLabel(result.provenance.dataMode) }} ·
-                  {{
-                    result.provenance.containsSynthetic
-                      ? 'contains synthetic data'
-                      : 'no synthetic data'
-                  }}
-                </p>
+              <section class="provenance" aria-labelledby="provenance-heading">
+                <h3 id="provenance-heading">Provenance</h3>
                 <dl class="facts">
                   <div>
                     <dt>Provider</dt>
@@ -385,8 +355,9 @@ import { ResultsChartsComponent } from './results-charts.component';
       margin-bottom: 1rem;
     }
     .panel {
-      padding: 1.3rem;
-      margin-bottom: 1rem;
+      padding: 1.75rem 0;
+      margin-bottom: 0.5rem;
+      border-top: 1px solid var(--border);
     }
     .panel h2 {
       margin-top: 0;
@@ -443,9 +414,7 @@ import { ResultsChartsComponent } from './results-charts.component';
     .facts dt {
       color: var(--muted);
       font-size: 0.82rem;
-      font-weight: 700;
-      letter-spacing: 0.04em;
-      text-transform: uppercase;
+      font-weight: 600;
     }
     .facts dd {
       margin: 0.25rem 0 0;
@@ -514,11 +483,8 @@ import { ResultsChartsComponent } from './results-charts.component';
     }
     .empty-state,
     .loading-state {
-      padding: clamp(2rem, 6vw, 3.5rem) clamp(1.25rem, 4vw, 2.5rem);
+      padding: clamp(2rem, 6vw, 3rem) 0;
       text-align: left;
-    }
-    .empty-state {
-      border-style: dashed;
     }
     .empty-state h2,
     .empty-state h3,
@@ -582,8 +548,8 @@ import { ResultsChartsComponent } from './results-charts.component';
     }
 
     .panel {
-      padding: clamp(1.3rem, 3.5vw, 2rem);
-      margin-bottom: 1.25rem;
+      padding: clamp(1.5rem, 3.5vw, 2.25rem) 0;
+      margin-bottom: 0.5rem;
     }
     .panel h3 {
       margin: 2rem 0 0.9rem;
@@ -626,9 +592,8 @@ import { ResultsChartsComponent } from './results-charts.component';
     .facts dt {
       color: var(--hs-muted);
       font-family: var(--hs-mono);
-      font-size: 0.72rem;
+      font-size: 0.82rem;
       font-weight: 500;
-      letter-spacing: 0.08em;
     }
     .facts dd {
       font-family: var(--hs-mono);
@@ -644,45 +609,16 @@ import { ResultsChartsComponent } from './results-charts.component';
       font-weight: 700;
       letter-spacing: -0.02em;
     }
-    /* Saucepin-style method strip: tinted panel, mono label, full data. */
-    .method-strip {
+    .provenance {
       margin-top: 2rem;
-      border: 1px solid rgb(232 255 71 / 35%);
-      border-radius: 14px;
-      padding: clamp(1.2rem, 3vw, 1.75rem);
-      background: #191c10;
-      background: color-mix(in srgb, var(--hs-accent) 8%, var(--hs-surface));
+      padding-top: 1.5rem;
+      border-top: 1px solid var(--hs-border);
     }
-    .method-head {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: baseline;
-      gap: 0.5rem 1.25rem;
-    }
-    .method-label {
-      margin: 0;
-      color: var(--hs-accent);
-      font-family: var(--hs-mono);
-      font-size: 0.72rem;
-      font-weight: 500;
-      letter-spacing: 0.18em;
-      text-transform: uppercase;
-    }
-    .method-head h3 {
+    .provenance h3 {
       margin: 0;
     }
-    .method-summary {
-      margin: 0.7rem 0 0;
-      color: var(--hs-muted);
-      font-family: var(--hs-mono);
-      font-size: 0.88rem;
-      line-height: 1.6;
-      overflow-wrap: anywhere;
-    }
-    .method-strip .facts {
-      margin-top: 1.4rem;
-      padding-top: 1.4rem;
-      border-top: 1px solid rgb(232 255 71 / 22%);
+    .provenance .facts {
+      margin-top: 1.25rem;
     }
   `,
 })

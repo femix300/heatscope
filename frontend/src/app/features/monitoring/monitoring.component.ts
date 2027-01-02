@@ -25,6 +25,7 @@ import {
   formatCelsius,
   provenanceContainsSynthetic,
   provenanceLines,
+  provenanceShowsSyntheticField,
   ruleConditionSummary,
 } from './monitoring-format';
 import { MonitoringApiService, UnreadAlertsState } from './monitoring-api.service';
@@ -222,11 +223,10 @@ const PAGE_LIMIT = 20;
                       <p class="evaluation-summary">
                         {{ evaluationSummary(result.evaluation) }}
                         @if (
-                          result.evaluation.provenance &&
-                          provenanceContainsSynthetic(result.evaluation.provenance)
+                          !provenanceShowsSyntheticField(result.evaluation.provenance) &&
+                          (provenanceContainsSynthetic(result.evaluation.provenance) ||
+                            rule.dataMode !== 'real')
                         ) {
-                          <span class="synthetic-label">Contains synthetic data</span>
-                        } @else if (rule.dataMode !== 'real') {
                           <span class="synthetic-label">Contains synthetic data</span>
                         }
                         @if (result.evaluation.alertCreated) {
@@ -424,7 +424,10 @@ const PAGE_LIMIT = 20;
                           {{ alert.isRead ? 'Read' : 'Unread' }}
                         </span>
                         <app-data-mode-label [mode]="alert.dataMode" />
-                        @if (alert.containsSynthetic) {
+                        @if (
+                          alert.containsSynthetic &&
+                          !provenanceShowsSyntheticField(alert.provenance)
+                        ) {
                           <span class="synthetic-label">Contains synthetic data</span>
                         }
                       </div>
@@ -433,9 +436,6 @@ const PAGE_LIMIT = 20;
                       <span class="observed-value">{{
                         formatCelsius(alert.observedValueCelsius)
                       }}</span>
-                      @if (alert.containsSynthetic) {
-                        <span class="synthetic-label">Contains synthetic data</span>
-                      }
                       <span class="muted"
                         >observed vs {{ formatCelsius(alert.thresholdCelsius) }} threshold</span
                       >
@@ -518,14 +518,12 @@ const PAGE_LIMIT = 20;
     .rule-list,
     .alert-list {
       display: grid;
-      gap: 1rem;
+      gap: 0;
     }
     .rule-card,
     .alert-card {
-      padding: 1.2rem;
-    }
-    .alert-unread {
-      border-left: 5px solid var(--amber);
+      padding: 1.4rem 0;
+      border-top: 1px solid var(--border);
     }
     .rule-header,
     .alert-header {
@@ -583,9 +581,7 @@ const PAGE_LIMIT = 20;
     .rule-facts dt {
       color: var(--muted);
       font-size: 0.78rem;
-      font-weight: 700;
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
+      font-weight: 600;
     }
     .rule-facts dd {
       margin: 0.25rem 0 0;
@@ -648,16 +644,11 @@ const PAGE_LIMIT = 20;
     .provenance dt {
       color: var(--muted);
       font-size: 0.75rem;
-      font-weight: 700;
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
+      font-weight: 600;
     }
     .provenance dd {
       margin: 0.15rem 0 0;
       overflow-wrap: anywhere;
-    }
-    .observed .synthetic-label {
-      justify-self: end;
     }
     @media (max-width: 720px) {
       .alert-header {
@@ -716,11 +707,8 @@ const PAGE_LIMIT = 20;
     }
     .empty-state,
     .loading-state {
-      padding: clamp(2rem, 6vw, 3.5rem) clamp(1.25rem, 4vw, 2.5rem);
+      padding: clamp(2rem, 6vw, 3rem) 0;
       text-align: left;
-    }
-    .empty-state {
-      border-style: dashed;
     }
     .empty-state h2,
     .empty-state h3,
@@ -822,11 +810,11 @@ const PAGE_LIMIT = 20;
     }
     .rule-list,
     .alert-list {
-      gap: 1.1rem;
+      gap: 0;
     }
     .rule-card,
     .alert-card {
-      padding: clamp(1.2rem, 3vw, 1.6rem);
+      padding: clamp(1.2rem, 3vw, 1.6rem) 0;
       animation: hs-slide-in 220ms ease-out both;
     }
     .alert-card:nth-child(2) {
@@ -837,9 +825,6 @@ const PAGE_LIMIT = 20;
     }
     .alert-card:nth-child(n + 4) {
       animation-delay: 120ms;
-    }
-    .alert-unread {
-      border-left: 3px solid #f59e0b;
     }
     .rule-header h3,
     .alert-header h3 {
@@ -872,9 +857,8 @@ const PAGE_LIMIT = 20;
     .provenance dt {
       color: var(--hs-muted);
       font-family: var(--hs-mono);
-      font-size: 0.72rem;
+      font-size: 0.82rem;
       font-weight: 500;
-      letter-spacing: 0.08em;
     }
     .rule-facts dd,
     .provenance dd {
@@ -939,6 +923,7 @@ export class MonitoringComponent implements OnInit {
   protected readonly formatDateTime = formatDateTime;
   protected readonly provenanceLines = provenanceLines;
   protected readonly provenanceContainsSynthetic = provenanceContainsSynthetic;
+  protected readonly provenanceShowsSyntheticField = provenanceShowsSyntheticField;
   protected readonly hasUnread = computed(() => (this.unreadCount() ?? 0) > 0);
   // A stale zero badge must not disable mark-all while unread alerts are
   // on screen; an unknown count leaves it enabled rather than guessing.

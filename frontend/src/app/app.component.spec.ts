@@ -57,6 +57,14 @@ describe('App shell', () => {
     expect(link?.getAttribute('href')).toBe('/settings/api-keys');
   });
 
+  it('links to the terms and privacy pages from the footer', () => {
+    const { fixture } = setup();
+    const hrefs = [...fixture.nativeElement.querySelectorAll('.footer-links a')].map(
+      (link: HTMLAnchorElement) => link.getAttribute('href'),
+    );
+    expect(hrefs).toEqual(['/terms', '/privacy']);
+  });
+
   it('clears and refetches the badge when the signed-in user changes', () => {
     const { auth, unread, fixture } = setup();
     expect(unread.clear).toHaveBeenCalledTimes(1);
