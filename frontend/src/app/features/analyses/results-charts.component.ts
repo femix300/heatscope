@@ -35,14 +35,40 @@ import { bandCountsOption, temperatureOption } from './results-charts';
     }
   `,
   styles: `
+    :host {
+      --hs-muted: var(--muted, #b8b8b8);
+      --hs-body: var(--font-body, Inter, system-ui, sans-serif);
+      display: block;
+      font-family: var(--hs-body);
+    }
     .charts {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr));
-      gap: 1rem;
+      gap: 1.25rem;
+      animation: hs-chart-in 200ms ease-out both;
     }
     .chart {
       height: 20rem;
       min-width: 0;
+    }
+    .alert {
+      border-radius: 14px;
+      padding: 0.9rem 1rem;
+    }
+    .alert-warning {
+      border: 1px solid rgb(245 158 11 / 55%);
+      background: rgb(245 158 11 / 12%);
+      color: #fcd34d;
+    }
+    @keyframes hs-chart-in {
+      from {
+        opacity: 0;
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .charts {
+        animation: none !important;
+      }
     }
   `,
 })

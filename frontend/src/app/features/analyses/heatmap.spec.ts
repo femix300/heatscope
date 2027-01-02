@@ -61,7 +61,7 @@ describe('syntheticNote', () => {
 describe('cellStyle', () => {
   it('colours by band and dashes synthetic cells', () => {
     const synthetic = cellStyle(cell());
-    expect(synthetic.fillColor).toBe('#fe9929');
+    expect(synthetic.fillColor).toBe('#f59e0b');
     expect(synthetic.dashArray).toBe('4 3');
 
     const real = cellStyle(cell({ heatBand: 'low', containsSynthetic: false }));

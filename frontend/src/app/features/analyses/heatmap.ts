@@ -11,8 +11,8 @@ export const HEAT_BANDS: readonly HeatBand[] = ['low', 'moderate', 'high', 'very
 const BAND_COLORS: Record<HeatBand, string> = {
   low: '#2ca25f',
   moderate: '#fec44f',
-  high: '#fe9929',
-  very_high: '#d7301f',
+  high: '#f59e0b',
+  very_high: '#ef4444',
 };
 
 export function bandColor(band: HeatBand): string {

@@ -73,6 +73,9 @@ import { ResultsChartsComponent } from './results-charts.component';
         <section class="card loading-state" aria-live="polite">
           <h2>Loading analysis</h2>
           <p class="muted">Fetching the current status.</p>
+          <div class="skeleton-rows" aria-hidden="true">
+            <span></span><span></span><span></span>
+          </div>
         </section>
       } @else if (error(); as message) {
         <section class="card empty-state">
@@ -201,6 +204,9 @@ import { ResultsChartsComponent } from './results-charts.component';
             <section class="card loading-state" aria-live="polite">
               <h2>Loading results</h2>
               <p class="muted">Fetching statistics, provenance, and the heatmap.</p>
+              <div class="skeleton-rows" aria-hidden="true">
+                <span></span><span></span><span></span>
+              </div>
             </section>
           } @else if (resultsError(); as message) {
             <section class="card empty-state">
@@ -287,68 +293,82 @@ import { ResultsChartsComponent } from './results-charts.component';
                 </table>
               </div>
 
-              <h3>Provenance</h3>
-              <dl class="facts">
-                <div>
-                  <dt>Provider</dt>
-                  <dd>{{ result.provenance.provider }}</dd>
+              <section class="method-strip" aria-labelledby="provenance-heading">
+                <div class="method-head">
+                  <p class="method-label">Method</p>
+                  <h3 id="provenance-heading">Provenance</h3>
                 </div>
-                <div>
-                  <dt>Dataset</dt>
-                  <dd>{{ result.provenance.dataset }}</dd>
-                </div>
-                <div>
-                  <dt>Data mode</dt>
-                  <dd>{{ dataModeLabel(result.provenance.dataMode) }}</dd>
-                </div>
-                <div>
-                  <dt>Contains synthetic data</dt>
-                  <dd>{{ result.provenance.containsSynthetic ? 'Yes' : 'No' }}</dd>
-                </div>
-                <div>
-                  <dt>Date range (UTC)</dt>
-                  <dd>{{ result.provenance.startDate }} to {{ result.provenance.endDate }}</dd>
-                </div>
-                <div>
-                  <dt>Retrieved</dt>
-                  <dd>{{ formatDateTime(result.provenance.retrievedAt) }} UTC</dd>
-                </div>
-                <div>
-                  <dt>Source resolution</dt>
-                  <dd>{{ result.provenance.sourceResolutionMeters }} m</dd>
-                </div>
-                @if (
-                  result.provenance.observationCount !== null &&
-                  result.provenance.observationCount !== undefined
-                ) {
+                <p class="method-summary">
+                  {{ result.provenance.provider }} · {{ result.provenance.dataset }} ·
+                  {{ dataModeLabel(result.provenance.dataMode) }} ·
+                  {{
+                    result.provenance.containsSynthetic
+                      ? 'contains synthetic data'
+                      : 'no synthetic data'
+                  }}
+                </p>
+                <dl class="facts">
                   <div>
-                    <dt>Hourly observations per cell</dt>
-                    <dd>{{ result.provenance.observationCount }}</dd>
+                    <dt>Provider</dt>
+                    <dd>{{ result.provenance.provider }}</dd>
                   </div>
-                }
-                <div>
-                  <dt>Real baseline from cache</dt>
-                  <dd>{{ result.provenance.cacheHit ? 'Yes' : 'No' }}</dd>
-                </div>
-                @if (result.provenance.syntheticSeed !== null) {
                   <div>
-                    <dt>Synthetic seed</dt>
-                    <dd>{{ result.provenance.syntheticSeed }}</dd>
+                    <dt>Dataset</dt>
+                    <dd>{{ result.provenance.dataset }}</dd>
                   </div>
-                }
-                @if (result.provenance.syntheticVersion !== null) {
                   <div>
-                    <dt>Synthetic version</dt>
-                    <dd>{{ result.provenance.syntheticVersion }}</dd>
+                    <dt>Data mode</dt>
+                    <dd>{{ dataModeLabel(result.provenance.dataMode) }}</dd>
                   </div>
-                }
-                @if (result.provenance.attribution) {
                   <div>
-                    <dt>Attribution</dt>
-                    <dd>{{ result.provenance.attribution }}</dd>
+                    <dt>Contains synthetic data</dt>
+                    <dd>{{ result.provenance.containsSynthetic ? 'Yes' : 'No' }}</dd>
                   </div>
-                }
-              </dl>
+                  <div>
+                    <dt>Date range (UTC)</dt>
+                    <dd>{{ result.provenance.startDate }} to {{ result.provenance.endDate }}</dd>
+                  </div>
+                  <div>
+                    <dt>Retrieved</dt>
+                    <dd>{{ formatDateTime(result.provenance.retrievedAt) }} UTC</dd>
+                  </div>
+                  <div>
+                    <dt>Source resolution</dt>
+                    <dd>{{ result.provenance.sourceResolutionMeters }} m</dd>
+                  </div>
+                  @if (
+                    result.provenance.observationCount !== null &&
+                    result.provenance.observationCount !== undefined
+                  ) {
+                    <div>
+                      <dt>Hourly observations per cell</dt>
+                      <dd>{{ result.provenance.observationCount }}</dd>
+                    </div>
+                  }
+                  <div>
+                    <dt>Real baseline from cache</dt>
+                    <dd>{{ result.provenance.cacheHit ? 'Yes' : 'No' }}</dd>
+                  </div>
+                  @if (result.provenance.syntheticSeed !== null) {
+                    <div>
+                      <dt>Synthetic seed</dt>
+                      <dd>{{ result.provenance.syntheticSeed }}</dd>
+                    </div>
+                  }
+                  @if (result.provenance.syntheticVersion !== null) {
+                    <div>
+                      <dt>Synthetic version</dt>
+                      <dd>{{ result.provenance.syntheticVersion }}</dd>
+                    </div>
+                  }
+                  @if (result.provenance.attribution) {
+                    <div>
+                      <dt>Attribution</dt>
+                      <dd>{{ result.provenance.attribution }}</dd>
+                    </div>
+                  }
+                </dl>
+              </section>
             </section>
           }
         }
@@ -444,6 +464,225 @@ import { ResultsChartsComponent } from './results-charts.component';
       display: flex;
       flex-wrap: wrap;
       gap: 0.6rem;
+    }
+    /* Page tokens alias the foundation variables, with dark fallbacks so
+       these pages stay legible if rendered without the global sheet. */
+    :host {
+      --hs-bg: var(--bg, #0a0a0a);
+      --hs-surface: var(--surface, #141414);
+      --hs-text: var(--text, var(--ink, #f0f0f0));
+      --hs-muted: var(--muted, #b8b8b8);
+      --hs-accent: var(--accent, #e8ff47);
+      --hs-border: var(--border, #2a2a2a);
+      --hs-display: var(--font-display, 'Bricolage Grotesque', Inter, system-ui, sans-serif);
+      --hs-body: var(--font-body, Inter, system-ui, sans-serif);
+      --hs-mono: var(--font-mono, 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace);
+      /* Legacy names still referenced by the rules above. */
+      --ink: var(--hs-text);
+      --teal: var(--hs-accent);
+      --teal-dark: var(--hs-accent);
+      --amber: #f59e0b;
+      --danger: #ff8a80;
+      --surface-muted: #1c1c1c;
+      --focus: var(--hs-accent);
+      display: block;
+      background: var(--hs-bg);
+      color: var(--hs-text);
+      font-family: var(--hs-body);
+    }
+    .page-header {
+      align-items: flex-end;
+    }
+    .muted,
+    .hint {
+      color: var(--hs-muted);
+    }
+    .danger-text {
+      color: #ff8a80;
+    }
+    .button-secondary.danger-text:hover:not(:disabled) {
+      border-color: #ef4444;
+      color: #ff8a80;
+    }
+    input[type='checkbox'],
+    input[type='radio'] {
+      accent-color: var(--hs-accent);
+    }
+    .alert {
+      border-radius: 14px;
+      animation: hs-slide-in 200ms ease-out both;
+    }
+    .empty-state,
+    .loading-state {
+      padding: clamp(2rem, 6vw, 3.5rem) clamp(1.25rem, 4vw, 2.5rem);
+      text-align: left;
+    }
+    .empty-state {
+      border-style: dashed;
+    }
+    .empty-state h2,
+    .empty-state h3,
+    .loading-state h2,
+    .loading-state h3 {
+      font-size: 1.4rem;
+    }
+    .empty-state p,
+    .loading-state p {
+      max-width: 38rem;
+      line-height: 1.6;
+    }
+    .skeleton-rows {
+      display: grid;
+      gap: 0.65rem;
+      max-width: 34rem;
+      margin-top: 1.75rem;
+    }
+    .skeleton-rows span {
+      height: 0.85rem;
+      border-radius: 999px;
+      background: #262626;
+      animation: hs-pulse 1.4s ease-in-out infinite;
+    }
+    .skeleton-rows span:nth-child(2) {
+      width: 72%;
+      animation-delay: 150ms;
+    }
+    .skeleton-rows span:nth-child(3) {
+      width: 48%;
+      animation-delay: 300ms;
+    }
+    th {
+      /* Muted, not faint: small mono headers still need AA contrast. */
+      color: var(--hs-muted);
+    }
+    code {
+      font-family: var(--hs-mono);
+    }
+    @keyframes hs-slide-in {
+      from {
+        opacity: 0;
+        transform: translateY(6px);
+      }
+    }
+    @keyframes hs-pulse {
+      50% {
+        opacity: 0.45;
+      }
+    }
+    @media (max-width: 720px) {
+      .page-header {
+        align-items: stretch;
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .alert,
+      .skeleton-rows span {
+        animation: none !important;
+      }
+    }
+
+    .panel {
+      padding: clamp(1.3rem, 3.5vw, 2rem);
+      margin-bottom: 1.25rem;
+    }
+    .panel h3 {
+      margin: 2rem 0 0.9rem;
+      font-size: 1.15rem;
+    }
+    .step {
+      color: var(--hs-muted);
+      font-family: var(--hs-mono);
+      font-size: 0.85rem;
+      font-weight: 500;
+    }
+    .step-marker {
+      border-color: var(--hs-border);
+      background: var(--hs-bg);
+    }
+    .step-done {
+      color: var(--hs-accent);
+    }
+    .step-done .step-marker {
+      border-color: var(--hs-accent);
+      background: var(--hs-accent);
+    }
+    .step-current {
+      color: var(--hs-text);
+    }
+    .step-current .step-marker {
+      border-color: #f59e0b;
+      background: #f59e0b;
+    }
+    .step-failed {
+      color: #ff8a80;
+    }
+    .step-failed .step-marker {
+      border-color: #ef4444;
+      background: #ef4444;
+    }
+    .facts {
+      gap: 1.1rem 1.75rem;
+    }
+    .facts dt {
+      color: var(--hs-muted);
+      font-family: var(--hs-mono);
+      font-size: 0.72rem;
+      font-weight: 500;
+      letter-spacing: 0.08em;
+    }
+    .facts dd {
+      font-family: var(--hs-mono);
+      font-size: 0.95rem;
+      line-height: 1.5;
+    }
+    .stats {
+      margin-bottom: 1.75rem;
+    }
+    .stats dd {
+      font-family: var(--hs-display);
+      font-size: clamp(1.6rem, 4vw, 2.2rem);
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    /* Saucepin-style method strip: tinted panel, mono label, full data. */
+    .method-strip {
+      margin-top: 2rem;
+      border: 1px solid rgb(232 255 71 / 35%);
+      border-radius: 14px;
+      padding: clamp(1.2rem, 3vw, 1.75rem);
+      background: #191c10;
+      background: color-mix(in srgb, var(--hs-accent) 8%, var(--hs-surface));
+    }
+    .method-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 0.5rem 1.25rem;
+    }
+    .method-label {
+      margin: 0;
+      color: var(--hs-accent);
+      font-family: var(--hs-mono);
+      font-size: 0.72rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+    }
+    .method-head h3 {
+      margin: 0;
+    }
+    .method-summary {
+      margin: 0.7rem 0 0;
+      color: var(--hs-muted);
+      font-family: var(--hs-mono);
+      font-size: 0.88rem;
+      line-height: 1.6;
+      overflow-wrap: anywhere;
+    }
+    .method-strip .facts {
+      margin-top: 1.4rem;
+      padding-top: 1.4rem;
+      border-top: 1px solid rgb(232 255 71 / 22%);
     }
   `,
 })

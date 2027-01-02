@@ -97,6 +97,9 @@ const PAGE_LIMIT = 10;
           <div class="loading-state" role="status">
             <h2>Loading areas</h2>
             <p class="muted">Fetching your saved polygons.</p>
+            <div class="skeleton-rows" aria-hidden="true">
+              <span></span><span></span><span></span>
+            </div>
           </div>
         } @else if (areas().length === 0 && pagination(); as meta) {
           @if (meta.total > 0) {
@@ -287,6 +290,193 @@ const PAGE_LIMIT = 10;
       .area-map {
         height: 240px;
       }
+    }
+    /* Page tokens alias the foundation variables, with dark fallbacks so
+       these pages stay legible if rendered without the global sheet. */
+    :host {
+      --hs-bg: var(--bg, #0a0a0a);
+      --hs-surface: var(--surface, #141414);
+      --hs-text: var(--text, var(--ink, #f0f0f0));
+      --hs-muted: var(--muted, #b8b8b8);
+      --hs-accent: var(--accent, #e8ff47);
+      --hs-border: var(--border, #2a2a2a);
+      --hs-display: var(--font-display, 'Bricolage Grotesque', Inter, system-ui, sans-serif);
+      --hs-body: var(--font-body, Inter, system-ui, sans-serif);
+      --hs-mono: var(--font-mono, 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace);
+      /* Legacy names still referenced by the rules above. */
+      --ink: var(--hs-text);
+      --teal: var(--hs-accent);
+      --teal-dark: var(--hs-accent);
+      --amber: #f59e0b;
+      --danger: #ff8a80;
+      --surface-muted: #1c1c1c;
+      --focus: var(--hs-accent);
+      display: block;
+      background: var(--hs-bg);
+      color: var(--hs-text);
+      font-family: var(--hs-body);
+    }
+    .page-header {
+      align-items: flex-end;
+    }
+    .muted,
+    .hint {
+      color: var(--hs-muted);
+    }
+    .danger-text {
+      color: #ff8a80;
+    }
+    .button-secondary.danger-text:hover:not(:disabled) {
+      border-color: #ef4444;
+      color: #ff8a80;
+    }
+    input[type='checkbox'],
+    input[type='radio'] {
+      accent-color: var(--hs-accent);
+    }
+    .alert {
+      border-radius: 14px;
+      animation: hs-slide-in 200ms ease-out both;
+    }
+    .empty-state,
+    .loading-state {
+      padding: clamp(2rem, 6vw, 3.5rem) clamp(1.25rem, 4vw, 2.5rem);
+      text-align: left;
+    }
+    .empty-state {
+      border-style: dashed;
+    }
+    .empty-state h2,
+    .empty-state h3,
+    .loading-state h2,
+    .loading-state h3 {
+      font-size: 1.4rem;
+    }
+    .empty-state p,
+    .loading-state p {
+      max-width: 38rem;
+      line-height: 1.6;
+    }
+    .skeleton-rows {
+      display: grid;
+      gap: 0.65rem;
+      max-width: 34rem;
+      margin-top: 1.75rem;
+    }
+    .skeleton-rows span {
+      height: 0.85rem;
+      border-radius: 999px;
+      background: #262626;
+      animation: hs-pulse 1.4s ease-in-out infinite;
+    }
+    .skeleton-rows span:nth-child(2) {
+      width: 72%;
+      animation-delay: 150ms;
+    }
+    .skeleton-rows span:nth-child(3) {
+      width: 48%;
+      animation-delay: 300ms;
+    }
+    th {
+      /* Muted, not faint: small mono headers still need AA contrast. */
+      color: var(--hs-muted);
+    }
+    code {
+      font-family: var(--hs-mono);
+    }
+    @keyframes hs-slide-in {
+      from {
+        opacity: 0;
+        transform: translateY(6px);
+      }
+    }
+    @keyframes hs-pulse {
+      50% {
+        opacity: 0.45;
+      }
+    }
+    @media (max-width: 720px) {
+      .page-header {
+        align-items: stretch;
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .alert,
+      .skeleton-rows span {
+        animation: none !important;
+      }
+    }
+
+    .area-map,
+    .map {
+      border: 1px solid var(--hs-border, #2a2a2a);
+      border-radius: 14px;
+      background: #141414;
+      overflow: hidden;
+    }
+    /* Inverting OSM tiles keeps the basemap dark without changing provider
+       or attribution; overlay polygons/cells are a separate pane. */
+    :host ::ng-deep .leaflet-tile-pane {
+      filter: invert(90%) hue-rotate(180deg) saturate(0.35) brightness(0.92) contrast(0.95);
+    }
+    :host ::ng-deep .leaflet-tooltip {
+      border-color: #2a2a2a;
+      background: #1c1c1c;
+      color: #f0f0f0;
+    }
+    /* Cells and polygons fade in as Leaflet draws them. */
+    :host ::ng-deep .leaflet-overlay-pane path {
+      animation: hs-cell-in 450ms ease-out both;
+    }
+    :host ::ng-deep .leaflet-overlay-pane path:nth-of-type(2) {
+      animation-delay: 40ms;
+    }
+    :host ::ng-deep .leaflet-overlay-pane path:nth-of-type(3) {
+      animation-delay: 80ms;
+    }
+    :host ::ng-deep .leaflet-overlay-pane path:nth-of-type(4) {
+      animation-delay: 120ms;
+    }
+    :host ::ng-deep .leaflet-overlay-pane path:nth-of-type(5) {
+      animation-delay: 160ms;
+    }
+    :host ::ng-deep .leaflet-overlay-pane path:nth-of-type(n + 6) {
+      animation-delay: 200ms;
+    }
+    @keyframes hs-cell-in {
+      from {
+        opacity: 0;
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      :host ::ng-deep .leaflet-overlay-pane path {
+        animation: none !important;
+      }
+    }
+
+    .map-card {
+      margin-bottom: 1.75rem;
+    }
+    .area-map {
+      border: 0;
+      border-radius: 0;
+    }
+    .map-note {
+      padding: 0.8rem 1.1rem;
+      font-family: var(--hs-mono);
+      font-size: 0.82rem;
+    }
+    .total {
+      font-family: var(--hs-mono);
+      font-size: 0.85rem;
+    }
+    .area-name {
+      color: var(--hs-text);
+      font-family: var(--hs-body);
+      font-weight: 650;
+    }
+    .pagination-row {
+      padding: 1rem;
     }
   `,
 })

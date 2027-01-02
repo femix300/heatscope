@@ -109,6 +109,9 @@ const PAGE_LIMIT = 20;
             <section class="card loading-state" aria-live="polite">
               <h2>Loading rules</h2>
               <p class="muted">Fetching your monitoring rules.</p>
+              <div class="skeleton-rows" aria-hidden="true">
+                <span></span><span></span><span></span>
+              </div>
             </section>
           } @else if (rulesError(); as message) {
             <section class="card empty-state">
@@ -363,6 +366,9 @@ const PAGE_LIMIT = 20;
             <section class="card loading-state" aria-live="polite">
               <h2>Loading alerts</h2>
               <p class="muted">Fetching your alerts.</p>
+              <div class="skeleton-rows" aria-hidden="true">
+                <span></span><span></span><span></span>
+              </div>
             </section>
           } @else if (alertsError(); as message) {
             <section class="card empty-state">
@@ -660,6 +666,232 @@ const PAGE_LIMIT = 20;
       .observed {
         text-align: left;
       }
+    }
+    /* Page tokens alias the foundation variables, with dark fallbacks so
+       these pages stay legible if rendered without the global sheet. */
+    :host {
+      --hs-bg: var(--bg, #0a0a0a);
+      --hs-surface: var(--surface, #141414);
+      --hs-text: var(--text, var(--ink, #f0f0f0));
+      --hs-muted: var(--muted, #b8b8b8);
+      --hs-accent: var(--accent, #e8ff47);
+      --hs-border: var(--border, #2a2a2a);
+      --hs-display: var(--font-display, 'Bricolage Grotesque', Inter, system-ui, sans-serif);
+      --hs-body: var(--font-body, Inter, system-ui, sans-serif);
+      --hs-mono: var(--font-mono, 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace);
+      /* Legacy names still referenced by the rules above. */
+      --ink: var(--hs-text);
+      --teal: var(--hs-accent);
+      --teal-dark: var(--hs-accent);
+      --amber: #f59e0b;
+      --danger: #ff8a80;
+      --surface-muted: #1c1c1c;
+      --focus: var(--hs-accent);
+      display: block;
+      background: var(--hs-bg);
+      color: var(--hs-text);
+      font-family: var(--hs-body);
+    }
+    .page-header {
+      align-items: flex-end;
+    }
+    .muted,
+    .hint {
+      color: var(--hs-muted);
+    }
+    .danger-text {
+      color: #ff8a80;
+    }
+    .button-secondary.danger-text:hover:not(:disabled) {
+      border-color: #ef4444;
+      color: #ff8a80;
+    }
+    input[type='checkbox'],
+    input[type='radio'] {
+      accent-color: var(--hs-accent);
+    }
+    .alert {
+      border-radius: 14px;
+      animation: hs-slide-in 200ms ease-out both;
+    }
+    .empty-state,
+    .loading-state {
+      padding: clamp(2rem, 6vw, 3.5rem) clamp(1.25rem, 4vw, 2.5rem);
+      text-align: left;
+    }
+    .empty-state {
+      border-style: dashed;
+    }
+    .empty-state h2,
+    .empty-state h3,
+    .loading-state h2,
+    .loading-state h3 {
+      font-size: 1.4rem;
+    }
+    .empty-state p,
+    .loading-state p {
+      max-width: 38rem;
+      line-height: 1.6;
+    }
+    .skeleton-rows {
+      display: grid;
+      gap: 0.65rem;
+      max-width: 34rem;
+      margin-top: 1.75rem;
+    }
+    .skeleton-rows span {
+      height: 0.85rem;
+      border-radius: 999px;
+      background: #262626;
+      animation: hs-pulse 1.4s ease-in-out infinite;
+    }
+    .skeleton-rows span:nth-child(2) {
+      width: 72%;
+      animation-delay: 150ms;
+    }
+    .skeleton-rows span:nth-child(3) {
+      width: 48%;
+      animation-delay: 300ms;
+    }
+    th {
+      /* Muted, not faint: small mono headers still need AA contrast. */
+      color: var(--hs-muted);
+    }
+    code {
+      font-family: var(--hs-mono);
+    }
+    @keyframes hs-slide-in {
+      from {
+        opacity: 0;
+        transform: translateY(6px);
+      }
+    }
+    @keyframes hs-pulse {
+      50% {
+        opacity: 0.45;
+      }
+    }
+    @media (max-width: 720px) {
+      .page-header {
+        align-items: stretch;
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .alert,
+      .skeleton-rows span {
+        animation: none !important;
+      }
+    }
+
+    .tabs {
+      gap: 0.6rem;
+      margin-bottom: 1.5rem;
+    }
+    .tab {
+      border-color: var(--hs-border);
+      background: transparent;
+      color: var(--hs-muted);
+      transition:
+        border-color 150ms ease,
+        color 150ms ease,
+        background-color 150ms ease;
+    }
+    .tab:hover {
+      border-color: var(--hs-accent);
+      color: var(--hs-text);
+    }
+    .tab-active {
+      border-color: var(--hs-accent);
+      background: var(--hs-accent);
+      color: #0a0a0a;
+    }
+    .tab-count {
+      background: rgb(255 255 255 / 10%);
+      font-family: var(--hs-mono);
+    }
+    .tab-active .tab-count {
+      background: rgb(10 10 10 / 16%);
+    }
+    .tab-count-unread {
+      background: rgb(245 158 11 / 22%);
+      color: #fcd34d;
+    }
+    .tab-active .tab-count-unread {
+      background: rgb(10 10 10 / 16%);
+      color: #0a0a0a;
+    }
+    .rule-list,
+    .alert-list {
+      gap: 1.1rem;
+    }
+    .rule-card,
+    .alert-card {
+      padding: clamp(1.2rem, 3vw, 1.6rem);
+      animation: hs-slide-in 220ms ease-out both;
+    }
+    .alert-card:nth-child(2) {
+      animation-delay: 40ms;
+    }
+    .alert-card:nth-child(3) {
+      animation-delay: 80ms;
+    }
+    .alert-card:nth-child(n + 4) {
+      animation-delay: 120ms;
+    }
+    .alert-unread {
+      border-left: 3px solid #f59e0b;
+    }
+    .rule-header h3,
+    .alert-header h3 {
+      font-size: 1.25rem;
+    }
+    .condition {
+      color: var(--hs-muted);
+    }
+    .status-pill,
+    .synthetic-label {
+      font-family: var(--hs-mono);
+      font-size: 0.72rem;
+      font-weight: 500;
+      letter-spacing: 0.04em;
+    }
+    .status-active {
+      background: rgb(232 255 71 / 14%);
+      color: var(--hs-accent);
+    }
+    .status-paused {
+      background: rgb(255 255 255 / 8%);
+      color: var(--hs-muted);
+    }
+    .synthetic-label {
+      border-color: rgb(245 158 11 / 60%);
+      background: rgb(245 158 11 / 12%);
+      color: #fcd34d;
+    }
+    .rule-facts dt,
+    .provenance dt {
+      color: var(--hs-muted);
+      font-family: var(--hs-mono);
+      font-size: 0.72rem;
+      font-weight: 500;
+      letter-spacing: 0.08em;
+    }
+    .rule-facts dd,
+    .provenance dd {
+      font-family: var(--hs-mono);
+      font-size: 0.9rem;
+      line-height: 1.55;
+    }
+    .link-button {
+      color: var(--hs-accent);
+    }
+    .observed-value {
+      font-family: var(--hs-display);
+      font-size: 2rem;
+    }
+    .alert-meta {
+      font-family: var(--hs-mono);
+      font-size: 0.8rem;
     }
   `,
 })
