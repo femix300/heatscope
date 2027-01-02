@@ -121,6 +121,7 @@ variable. If a setting appears to need a PostGIS toggle, the design is wrong.
 | `COOKIE_SECURE` | Default `false` in development, required `true` in production | `false` | Settings validation rejects production with `false`. |
 | `COOKIE_SAMESITE` | Default `lax` | `lax` | One of `lax`, `strict`, `none`. `none` requires `COOKIE_SECURE=true`; validated. |
 | `COOKIE_DOMAIN` | Optional, no default | (unset) | Set only when API and frontend are on sibling subdomains in deployment. |
+| `API_KEYS_MAX_ACTIVE_PER_USER` | Default `10`, 1 to 50 | `10` | Active API keys per user; creating beyond it returns 409 `LIMIT_EXCEEDED`. Expired and revoked keys do not count. |
 | `PASSWORD_MIN_LENGTH` | Fixed `12`, only accepted value | `12` | Canonical minimum from SECURITY.md, enforced at registration and password change. The settings field, request schema, and service share one constant, so deployment config cannot weaken or drift it. Argon2 parameters likewise live in code, not env. |
 
 ### CORS
@@ -283,6 +284,11 @@ Key Value instance. The free deployment therefore runs Celery worker, Beat, and
 ephemeral Redis in the web container after migrations. This is a portfolio cost
 trade-off, not the production shape: idle spin-down pauses scheduled work,
 broker/cache state resets on restart, and free Postgres expires after 30 days.
+The current free database was created on 2026-12-30 and expires around
+2027-01-29. Before then the owner must choose: `pg_dump` and restore into a
+recreated free database, move `DATABASE_URL` to another free PostGIS
+provider, or upgrade to paid Render Postgres. Nothing upgrades or bills
+automatically.
 Postgres remains the source of truth, and the Beat sweeper re-enqueues queued
 analyses after a restart. A production deployment splits API, worker, and Beat,
 and uses paid database and managed Redis plans with persistence and backups.

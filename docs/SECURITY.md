@@ -158,17 +158,25 @@ endpoint of its own.
 ## API keys
 
 - Keys are created in the UI or API, shown raw exactly once at creation, and stored
-  only as a hash. List and detail responses show name, prefix, scopes, created and
-  last-used timestamps, and revoked state, never the raw key or its hash.
-- Key format carries a recognisable prefix (`hs_live_` style) so leaked keys are
-  identifiable by secret scanners, followed by at least 32 bytes of randomness.
-- Keys authenticate as their owner with the scopes granted at creation. Scopes are
-  coarse in v1 (read, write) and checked at the router alongside role gates.
+  only as a SHA-256 hash. List responses show name, prefix, expiry, created and
+  last-used timestamps, and revoked/active state, never the raw key or its hash.
+- Key format is `hs_live_<prefix>_<secret>`: the recognisable marker lets secret
+  scanners flag a leaked key, the prefix is the public lookup segment shown in
+  listings, and the secret carries 32 bytes of randomness.
+- Keys are read-only in v1: they authenticate as their owner only on the analysis
+  read endpoints and the analysis export. Writes and key management always need a
+  bearer token, and a request carrying both credentials is a 400. There are no
+  per-key scopes yet; read-only is the scope.
 - Keys can be revoked immediately by the owner; revocation takes effect on the next
-  request. Optional expiry is supported and encouraged in the UI copy.
-- Key usage is rate limited per key (see below), and last-used timestamps are
-  recorded so stale keys are visible. Keys are never accepted in query strings;
-  header only.
+  request and revoking twice is the same 200. Optional expiry (1 to 365 days) is
+  supported and encouraged in the UI copy. At most
+  `API_KEYS_MAX_ACTIVE_PER_USER` active keys per user (10 by default, 1 to 50),
+  enforced at creation under a per-owner advisory lock with a 409
+  `LIMIT_EXCEEDED`; expired and revoked keys do not count.
+- Last-used timestamps are recorded (at most once a minute per key) so stale keys
+  are visible. Keys are never accepted in query strings; header only. Key traffic
+  currently counts in the general unauthenticated per-IP rate-limit bucket; a
+  dedicated per-key bucket is deferred (see below).
 
 ## Input validation limits
 
@@ -188,6 +196,7 @@ field-level details, never a 500 and never silent truncation.
 | String fields (names) | 120 characters | Names are labels, not documents |
 | Monitoring threshold | -20 to 60 degrees Celsius | Physically plausible range |
 | Active monitoring rules per user | 20 (`MONITORING_MAX_ACTIVE_RULES_PER_USER`, 1 to 20) | Bounds scheduled provider work per account; enforced on create/activate under a per-owner advisory lock, returning 409 `LIMIT_EXCEEDED` |
+| Active API keys per user | 10 (`API_KEYS_MAX_ACTIVE_PER_USER`, 1 to 50) | Bounds live credentials per account; enforced on create under a per-owner advisory lock, returning 409 `LIMIT_EXCEEDED`. Expired and revoked keys are uncapped |
 | Concurrent queued or running analyses per user | 3 (`ANALYSIS_MAX_CONCURRENT_PER_USER`, 1 to 10) | Protects the worker from one account; enforced at submission under a per-owner advisory lock, returning 409 `LIMIT_EXCEEDED` |
 | File upload (exports) | Dedicated endpoint, size and type limits | Uploads never use the JSON path |
 
@@ -226,7 +235,7 @@ for authenticated traffic, returning 429 with the standard error envelope and a
 | Refresh | 30 per hour per presented refresh token |
 | Analysis submission | 20 per hour per user, on top of the general bucket |
 | General authenticated API | 300 requests per minute per user |
-| API key traffic | 120 requests per minute per key (deferred: no API keys yet) |
+| API key traffic | General unauthenticated per-IP bucket for now; a dedicated 120 requests per minute per key bucket is deferred |
 | Unauthenticated API | 60 requests per minute per IP |
 
 Login, register, and refresh are separate buckets, so abuse of one cannot lock

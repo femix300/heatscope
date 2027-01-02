@@ -36,7 +36,7 @@ contract live in ARCHITECTURE.md.
   are modelled as sub-resources or state changes, not verb endpoints, with the
   small number of explicit exceptions listed below.
 - Nested paths only for true ownership where the child cannot be addressed without
-  the parent: `/analyses/{analysisId}/results`, `/analyses/{analysisId}/exports`.
+  the parent: `/analyses/{analysisId}/results`, `/analyses/{analysisId}/export`.
   Everything else is a flat collection with filters. An area's analyses are
   `GET /analyses?areaId={id}`, not `GET /areas/{id}/analyses`, because an analysis
   is a first-class resource with its own ID and lifecycle.
@@ -56,6 +56,10 @@ POST   /api/v1/analyses
 GET    /api/v1/analyses
 GET    /api/v1/analyses/{analysisId}
 GET    /api/v1/analyses/{analysisId}/results
+GET    /api/v1/analyses/{analysisId}/export?format=csv
+POST   /api/v1/api-keys
+GET    /api/v1/api-keys
+DELETE /api/v1/api-keys/{keyId}
 GET    /api/v1/monitoring-rules
 POST   /api/v1/alerts/mark-all-read
 ```
@@ -365,9 +369,22 @@ Mapping rules:
   reject a browser `Origin` (or `Referer`, when `Origin` is absent) that is not
   on the CORS allowlist with 403 `FORBIDDEN`. Requests with neither header,
   which means non-browser clients, are allowed.
-- API keys, when enabled, are sent as `X-API-Key: <key>`. A request carries either a
+- API keys are sent as `X-API-Key: <key>`. A request carries either a
   bearer token or an API key, not both; sending both is a 400. API keys are shown
-  in full exactly once at creation and stored hashed.
+  in full exactly once at creation and stored hashed (SHA-256 only). Keys are
+  read-only: they authenticate only on `GET /analyses`, `GET /analyses/{analysisId}`,
+  `GET /analyses/{analysisId}/results`, and `GET /analyses/{analysisId}/export`,
+  never for writes or for managing keys themselves, which always need a bearer
+  token. At most `API_KEYS_MAX_ACTIVE_PER_USER` active keys per user (10 by
+  default, 1 to 50); expired and revoked keys do not count, and creating beyond
+  the cap is a 409 `LIMIT_EXCEEDED`. Revoking is idempotent: a repeated
+  `DELETE /api-keys/{keyId}` returns the same 200.
+- `GET /analyses/{analysisId}/export?format=csv|json` (JSON by default) returns
+  the export file itself as an attachment, not the envelope: JSON carries the
+  analysis, statistics, provenance, and cells; CSV carries comment rows with the
+  analysis name, data mode, synthetic labelling, and provenance, then one row per
+  cell. It is available only after the analysis succeeds (409 `INVALID_STATE`
+  before that), and an unknown format is a 400.
 - Tokens and keys never appear in URLs, because URLs end up in logs and browser
   history.
 - Default deny: every `/api/v1` endpoint requires authentication unless explicitly
@@ -418,7 +435,7 @@ configurable in settings:
 | Monitoring evaluation | 20 requests per hour per user | `POST /api/v1/monitoring-rules/{ruleId}/evaluate`, on top of the general bucket; it fetches weather data like a submission. The bucket counts in middleware before route validation, so a request that will 400/404/409 still consumes it |
 | General authenticated | 300 requests per minute per user | All other `/api/v1` endpoints with a valid access token |
 | General unauthenticated | 60 requests per minute per IP | All other `/api/v1` endpoints without one; refresh and logout also count here |
-| API key traffic | 120 requests per minute per key | Deferred until API keys exist |
+| API key traffic | Counts in the general unauthenticated per-IP bucket for now | A dedicated per-key bucket (120 requests per minute per key) is deferred; the IP bucket is stricter, so keys are never less limited than intended |
 
 - Exceeding a limit returns 429 with code `RATE_LIMITED` and a `Retry-After`
   header. Responses include `X-RateLimit-Limit` and `X-RateLimit-Remaining` on

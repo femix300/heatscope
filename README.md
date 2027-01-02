@@ -10,9 +10,10 @@ Live portfolio deployment: [HeatScope dashboard](https://heatscope-beryl.vercel.
 with the API at [heatscope-api.onrender.com](https://heatscope-api.onrender.com).
 The free backend can take a minute to wake after idle time.
 
-Status: Phases 1-5 are merged to `main` and the public deployment has been
-verified end to end; Phase 6 monitoring and alerts are implemented across the
-API, worker, and dashboard UI. The backend foundation is in place: configuration, logging,
+Status: Phases 1-6 are merged to `main` and the public deployment has been
+verified end to end, including monitoring rule to alert to mark-read.
+Phase 7 production readiness adds read-only API keys, CSV/JSON analysis
+export, an architecture diagram, and documented database continuity. The backend foundation is in place: configuration, logging,
 the response envelope and error catalogue, middleware, database session and
 migrations setup, health and readiness endpoints, Celery wiring, Docker Compose, and
 CI. Authentication (register, login, refresh rotation, logout) and owner-scoped
@@ -33,7 +34,12 @@ unread/read alert flows) are implemented under `/api/v1/monitoring-rules`
 and `/api/v1/alerts`, evaluated by Celery Beat. Real and hybrid windows end
 outside the archive lag; synthetic windows end today (UTC) and are labelled
 synthetic, never presented as live observation.
-Phase 7 completes production readiness and the portfolio case study.
+API keys are read-only: an `X-API-Key` header is accepted only on the
+analysis read endpoints and the analysis export, never for writes or key
+management. The raw key is shown once at creation; only its SHA-256 hash is
+stored. Succeeded analyses export as CSV (with provenance and synthetic
+labelling in header rows) or JSON from the analysis page or
+`GET /api/v1/analyses/{analysisId}/export?format=csv|json`.
 
 ## Stack
 
@@ -88,7 +94,14 @@ runs Celery worker, Beat, and an ephemeral Redis inside the web container after
 applying Alembic migrations. That keeps the demo free, but it is not a
 production topology: the web service spins down when idle, scheduled work only
 runs while it is awake, broker/cache state resets on restart, and free Postgres
-expires after 30 days. Postgres remains the source of truth, and the Beat
+expires after 30 days. The current free database was created on
+2026-12-30, so it expires around 2027-01-29. Continuity options, in order
+of preference: export with `pg_dump` and restore into a recreated free
+database (free, keeps the demo, loses nothing if done before expiry);
+move to another free Postgres provider with PostGIS and update
+`DATABASE_URL`; or upgrade to the smallest paid Render Postgres before
+expiry. No paid resource is created automatically; the decision is the
+owner's before 2027-01-29. Postgres remains the source of truth, and the Beat
 sweeper re-enqueues queued analyses after a restart. Split worker and Beat into
 paid services with paid database and managed Redis plans before relying on
 HeatScope for real users or durable data.
