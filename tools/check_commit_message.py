@@ -28,6 +28,7 @@ COMMIT_SCOPES = (
     "backend",
     "core",
     "monitoring",
+    "api-keys",
     "alerts",
     "weather",
     "workers",

@@ -222,10 +222,20 @@ class ApiKeyService:
         now = self._clock()
         if not _is_active(api_key, now) or not owner.is_active:
             raise UnauthorizedError("API key is invalid, expired, or revoked.")
+        # Capture owner fields before commit/rollback: rollback expires ORM
+        # attributes, and the caller reads the user outside this transaction.
+        detached = User(
+            id=owner.id,
+            email=owner.email,
+            password_hash="",
+            display_name=owner.display_name,
+            role=owner.role,
+            is_active=owner.is_active,
+        )
         if api_key.last_used_at is None or now - api_key.last_used_at >= _LAST_USED_THROTTLE:
             api_key.last_used_at = now
             await self._api_keys.update(api_key)
             await self._uow.commit()
         else:
             await self._uow.rollback()
-        return owner
+        return detached
