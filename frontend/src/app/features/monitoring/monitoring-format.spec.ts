@@ -6,6 +6,7 @@ import {
   evaluationSummary,
   provenanceContainsSynthetic,
   provenanceLines,
+  provenanceShowsSyntheticField,
   suppressedReasonLabel,
 } from './monitoring-format';
 import {
@@ -123,6 +124,15 @@ describe('monitoring provenance lines', () => {
     expect(provenanceLines(null)).toEqual([]);
     expect(provenanceContainsSynthetic({ containsSynthetic: true })).toBe(true);
     expect(provenanceContainsSynthetic(null)).toBe(false);
+    expect(provenanceShowsSyntheticField({ containsSynthetic: true })).toBe(true);
+    expect(provenanceShowsSyntheticField({ containsSynthetic: false })).toBe(true);
+  });
+
+  it('does not treat partial provenance as showing the synthetic field', () => {
+    const partial = { provider: 'hybrid', dataset: 'ERA5 + synthetic' };
+    expect(provenanceLines(partial).map((line) => line.label)).toEqual(['Provider', 'Dataset']);
+    expect(provenanceShowsSyntheticField(partial)).toBe(false);
+    expect(provenanceShowsSyntheticField(null)).toBe(false);
   });
 
   it('rejects control characters in rule names', () => {

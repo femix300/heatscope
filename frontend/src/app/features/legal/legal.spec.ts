@@ -60,6 +60,10 @@ describe('PrivacyComponent', () => {
     expect(text).toContain('display name');
     expect(text).toContain('Argon2 hash');
     expect(text).toContain('API keys as hashes only');
+    expect(text).toContain('Sign-in session records');
+    expect(text).toContain('hash of each refresh token');
+    expect(text).toContain('expiry time');
+    expect(text).toContain('used and revoked');
     expect(text).toContain('monitoring rules');
     expect(text).toContain('HttpOnly refresh cookie');
     expect(text).toContain('no tracking, advertising, or analytics');

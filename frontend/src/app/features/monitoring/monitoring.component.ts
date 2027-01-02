@@ -25,6 +25,7 @@ import {
   formatCelsius,
   provenanceContainsSynthetic,
   provenanceLines,
+  provenanceShowsSyntheticField,
   ruleConditionSummary,
 } from './monitoring-format';
 import { MonitoringApiService, UnreadAlertsState } from './monitoring-api.service';
@@ -222,7 +223,7 @@ const PAGE_LIMIT = 20;
                       <p class="evaluation-summary">
                         {{ evaluationSummary(result.evaluation) }}
                         @if (
-                          provenanceLines(result.evaluation.provenance).length === 0 &&
+                          !provenanceShowsSyntheticField(result.evaluation.provenance) &&
                           (provenanceContainsSynthetic(result.evaluation.provenance) ||
                             rule.dataMode !== 'real')
                         ) {
@@ -424,7 +425,8 @@ const PAGE_LIMIT = 20;
                         </span>
                         <app-data-mode-label [mode]="alert.dataMode" />
                         @if (
-                          alert.containsSynthetic && provenanceLines(alert.provenance).length === 0
+                          alert.containsSynthetic &&
+                          !provenanceShowsSyntheticField(alert.provenance)
                         ) {
                           <span class="synthetic-label">Contains synthetic data</span>
                         }
@@ -921,6 +923,7 @@ export class MonitoringComponent implements OnInit {
   protected readonly formatDateTime = formatDateTime;
   protected readonly provenanceLines = provenanceLines;
   protected readonly provenanceContainsSynthetic = provenanceContainsSynthetic;
+  protected readonly provenanceShowsSyntheticField = provenanceShowsSyntheticField;
   protected readonly hasUnread = computed(() => (this.unreadCount() ?? 0) > 0);
   // A stale zero badge must not disable mark-all while unread alerts are
   // on screen; an unknown count leaves it enabled rather than guessing.

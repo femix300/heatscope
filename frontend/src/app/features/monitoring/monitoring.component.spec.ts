@@ -67,7 +67,17 @@ function page<T>(items: T[]): Page<T> {
   };
 }
 
-async function renderMonitoring(rules: MonitoringRule[], alerts: MonitoringAlert[]) {
+async function renderMonitoring(
+  rules: MonitoringRule[],
+  alerts: MonitoringAlert[],
+  evaluationProvenance: Record<string, unknown> | null = {
+    provider: 'hybrid',
+    dataset: 'Open-Meteo Historical Weather API (ERA5) + heatscope-synthetic-v1',
+    retrievedAt: '2026-12-31T08:00:00Z',
+    containsSynthetic: true,
+    attribution: 'Weather data by Open-Meteo.com (CC BY 4.0).',
+  },
+) {
   TestBed.resetTestingModule();
   const evaluatedRule: MonitoringRule = {
     ...rule,
@@ -92,13 +102,7 @@ async function renderMonitoring(rules: MonitoringRule[], alerts: MonitoringAlert
           alertCreated: true,
           suppressedReason: 'none' as const,
           alertId: 'alert-1',
-          provenance: {
-            provider: 'hybrid',
-            dataset: 'Open-Meteo Historical Weather API (ERA5) + heatscope-synthetic-v1',
-            retrievedAt: '2026-12-31T08:00:00Z',
-            containsSynthetic: true,
-            attribution: 'Weather data by Open-Meteo.com (CC BY 4.0).',
-          },
+          provenance: evaluationProvenance,
         },
       }),
     ),
@@ -181,6 +185,42 @@ describe('MonitoringComponent', () => {
     expect(element.textContent ?? '').toContain('Weather data by Open-Meteo.com');
     expect(api.listAlerts.mock.calls.length).toBeGreaterThan(alertCallsBefore);
     expect(unread.refresh).toHaveBeenCalled();
+  });
+
+  it('keeps the synthetic label when provenance is partial', async () => {
+    const partialProvenance = {
+      provider: 'hybrid',
+      dataset: 'Open-Meteo Historical Weather API (ERA5) + heatscope-synthetic-v1',
+    };
+    const { fixture, element } = await renderMonitoring(
+      [rule],
+      [{ ...alert, provenance: partialProvenance }],
+      partialProvenance,
+    );
+
+    clickButton(element, 'Evaluate now');
+    fixture.detectChanges();
+    const evaluation = element.querySelector('.evaluation-result');
+    expect(evaluation?.querySelector('.synthetic-label')?.textContent?.trim()).toBe(
+      'Contains synthetic data',
+    );
+    expect(
+      [...(evaluation?.querySelectorAll('.provenance dt') ?? [])].map((dt) =>
+        dt.textContent?.trim(),
+      ),
+    ).toEqual(['Provider', 'Dataset']);
+
+    clickButton(element, 'Alerts');
+    fixture.detectChanges();
+    const alertCard = element.querySelector('.alert-card');
+    expect(alertCard?.querySelector('.synthetic-label')?.textContent?.trim()).toBe(
+      'Contains synthetic data',
+    );
+    expect(
+      [...(alertCard?.querySelectorAll('.provenance dt') ?? [])].map((dt) =>
+        dt.textContent?.trim(),
+      ),
+    ).toEqual(['Provider', 'Dataset']);
   });
 
   it('pauses a rule from the list', async () => {

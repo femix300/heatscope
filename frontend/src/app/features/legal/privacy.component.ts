@@ -22,6 +22,11 @@ import { LegalLayoutComponent } from './legal-layout.component';
           API keys as hashes only. A key is shown once when you create it; after that, only its hash
           is kept.
         </li>
+        <li>
+          Sign-in session records: a hash of each refresh token (never the token itself), plus its
+          expiry time and, when they happen, the times it was used and revoked. These records keep
+          you signed in and let reused or revoked sessions be rejected.
+        </li>
         <li>The areas you draw, the analyses you run, and your monitoring rules and alerts.</li>
       </ul>
       <p>
