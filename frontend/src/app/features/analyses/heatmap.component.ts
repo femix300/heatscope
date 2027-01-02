@@ -191,10 +191,14 @@ export class AnalysisHeatmapComponent implements AfterViewInit {
   protected readonly note = computed(() =>
     syntheticNote(this.dataMode(), this.containsSynthetic()),
   );
-  protected readonly mapLabel = computed(
-    () =>
-      `Heatmap of ${this.heatmap().features.length} grid cells coloured by heat band. ${this.note()} A table with the same results follows the map.`,
-  );
+  protected readonly mapLabel = computed(() => {
+    const summary = `Heatmap of ${this.heatmap().features.length} grid cells coloured by heat band. ${this.note()}`;
+    // Compact surfaces have no legend or results table; the surrounding
+    // summary and its link to the full analysis carry that information.
+    return this.compact()
+      ? `${summary} Open the full analysis for the legend and results table.`
+      : `${summary} A table with the same results follows the map.`;
+  });
 
   private leaflet: Leaflet | null = null;
   private map: LeafletMap | null = null;
@@ -259,7 +263,9 @@ export class AnalysisHeatmapComponent implements AfterViewInit {
     } catch {
       if (!this.destroyed) {
         this.mapError.set(
-          'The map could not be drawn in this browser. The legend above and the results table below carry the same information.',
+          this.compact()
+            ? 'The map could not be drawn in this browser. The summary beside it carries the key figures; open the full analysis for the legend and results table.'
+            : 'The map could not be drawn in this browser. The legend above and the results table below carry the same information.',
         );
       }
     }

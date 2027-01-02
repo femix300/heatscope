@@ -31,10 +31,6 @@ import { formatDateTime, formatNumber } from '../../shared/format';
 interface DashboardData {
   areasTotal: number;
   analysesTotal: number;
-  succeeded: number;
-  inProgress: number;
-  failed: number;
-  monitoringRules: number | null;
   unreadAlerts: number | null;
   recentAreas: AreaResponse[];
   recentAnalyses: AnalysisResponse[];
@@ -560,21 +556,14 @@ export class DashboardComponent implements OnInit {
     forkJoin({
       areas: this.areasApi.list({ page: 1, limit: 5, sort: '-createdAt' }),
       analyses: this.analysesApi.list({ page: 1, limit: 5, sort: '-createdAt' }),
-      succeeded: this.analysesApi.list({ page: 1, limit: 1, status: 'succeeded' }),
-      queued: this.analysesApi.list({ page: 1, limit: 1, status: 'queued' }),
-      running: this.analysesApi.list({ page: 1, limit: 1, status: 'running' }),
-      failed: this.analysesApi.list({ page: 1, limit: 1, status: 'failed' }),
       latestSucceeded: this.analysesApi.list({
         page: 1,
         limit: 1,
         status: 'succeeded',
         sort: '-createdAt',
       }),
-      // Monitoring counts degrade to an em dash rather than failing the
+      // The unread count degrades to an em dash rather than failing the
       // whole dashboard if that part of the API is unavailable.
-      monitoringRules: this.monitoringApi
-        .listRules({ page: 1, limit: 1 })
-        .pipe(catchError(() => of(null))),
       unreadAlerts: this.monitoringApi.unreadCount().pipe(catchError(() => of(null))),
     })
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -586,10 +575,6 @@ export class DashboardComponent implements OnInit {
           this.data.set({
             areasTotal: result.areas.pagination.total,
             analysesTotal: result.analyses.pagination.total,
-            succeeded: result.succeeded.pagination.total,
-            inProgress: result.queued.pagination.total + result.running.pagination.total,
-            failed: result.failed.pagination.total,
-            monitoringRules: result.monitoringRules?.pagination.total ?? null,
             unreadAlerts: result.unreadAlerts,
             recentAreas: result.areas.items,
             recentAnalyses: result.analyses.items,
