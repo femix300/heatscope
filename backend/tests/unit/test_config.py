@@ -285,3 +285,12 @@ def test_monitoring_config_defaults_and_bounds() -> None:
     ):
         with pytest.raises(ValidationError):
             make_settings(**overrides)
+
+
+def test_api_keys_config_defaults_and_bounds() -> None:
+    assert make_settings().api_keys_max_active_per_user == 10
+    assert make_settings(api_keys_max_active_per_user=1).api_keys_max_active_per_user == 1
+    assert make_settings(api_keys_max_active_per_user=50).api_keys_max_active_per_user == 50
+    for value in (0, 51):
+        with pytest.raises(ValidationError):
+            make_settings(api_keys_max_active_per_user=value)

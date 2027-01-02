@@ -49,6 +49,14 @@ describe('App shell', () => {
     expect(link.getAttribute('aria-label')).toBe('Monitoring, 2 unread alerts');
   });
 
+  it('shows the API keys nav entry', () => {
+    const { fixture } = setup();
+    const link = [...fixture.nativeElement.querySelectorAll('.main-nav a')].find(
+      (candidate: HTMLAnchorElement) => candidate.textContent?.trim() === 'API keys',
+    ) as HTMLAnchorElement | undefined;
+    expect(link?.getAttribute('href')).toBe('/settings/api-keys');
+  });
+
   it('clears and refetches the badge when the signed-in user changes', () => {
     const { auth, unread, fixture } = setup();
     expect(unread.clear).toHaveBeenCalledTimes(1);

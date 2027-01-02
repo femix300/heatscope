@@ -34,6 +34,19 @@ as service boundaries, without network calls, distributed transactions, or
 deployment coordination between the parts. The worker is split out only because
 analysis jobs are CPU-bound and long-running, and must not block request handling.
 
+```mermaid
+flowchart LR
+    Browser[Angular dashboard] -->|HTTPS JSON, Bearer JWT| API[FastAPI API]
+    Scripts[Scripts and tools] -->|X-API-Key, read-only| API
+    API --> DB[(PostgreSQL + PostGIS)]
+    API --> Redis[(Redis broker and cache)]
+    Beat[Celery Beat] --> Redis
+    Redis --> Worker[Celery worker]
+    Worker --> DB
+    Worker --> Weather[Open-Meteo ERA5 archive]
+    Worker --> Synthetic[Deterministic synthetic field]
+```
+
 ## Repository layout
 
 ```
@@ -56,7 +69,7 @@ heatscope/
         areas/
         analyses/
         monitoring/
-        api_keys/          Phase 7; not yet present
+        api_keys/
       integrations/
         weather/
           provider.py          WeatherDataProvider protocol and shared types

@@ -212,6 +212,103 @@
         "title": "AnalysisCreate",
         "type": "object"
       },
+      "AnalysisExportCell": {
+        "additionalProperties": false,
+        "properties": {
+          "areaKm2": {
+            "title": "Areakm2",
+            "type": "number"
+          },
+          "cellIndex": {
+            "title": "Cellindex",
+            "type": "integer"
+          },
+          "centerLatitude": {
+            "title": "Centerlatitude",
+            "type": "number"
+          },
+          "centerLongitude": {
+            "title": "Centerlongitude",
+            "type": "number"
+          },
+          "column": {
+            "title": "Column",
+            "type": "integer"
+          },
+          "containsSynthetic": {
+            "title": "Containssynthetic",
+            "type": "boolean"
+          },
+          "geometry": {
+            "$ref": "#/components/schemas/CellGeometry"
+          },
+          "heatBand": {
+            "$ref": "#/components/schemas/HeatBand"
+          },
+          "maxCelsius": {
+            "title": "Maxcelsius",
+            "type": "number"
+          },
+          "meanCelsius": {
+            "title": "Meancelsius",
+            "type": "number"
+          },
+          "minCelsius": {
+            "title": "Mincelsius",
+            "type": "number"
+          },
+          "row": {
+            "title": "Row",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cellIndex",
+          "row",
+          "column",
+          "centerLongitude",
+          "centerLatitude",
+          "meanCelsius",
+          "minCelsius",
+          "maxCelsius",
+          "heatBand",
+          "containsSynthetic",
+          "areaKm2",
+          "geometry"
+        ],
+        "title": "AnalysisExportCell",
+        "type": "object"
+      },
+      "AnalysisExportResponse": {
+        "additionalProperties": false,
+        "description": "JSON export document: the download body itself, not the envelope.",
+        "properties": {
+          "analysis": {
+            "$ref": "#/components/schemas/AnalysisResponse"
+          },
+          "cells": {
+            "items": {
+              "$ref": "#/components/schemas/AnalysisExportCell"
+            },
+            "title": "Cells",
+            "type": "array"
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/AnalysisProvenance"
+          },
+          "statistics": {
+            "$ref": "#/components/schemas/AnalysisStatistics"
+          }
+        },
+        "required": [
+          "analysis",
+          "statistics",
+          "provenance",
+          "cells"
+        ],
+        "title": "AnalysisExportResponse",
+        "type": "object"
+      },
       "AnalysisProvenance": {
         "additionalProperties": false,
         "properties": {
@@ -584,6 +681,220 @@
         ],
         "title": "AnalysisStatus",
         "type": "string"
+      },
+      "ApiKeyCreate": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "expiresInDays": 90,
+            "name": "Nightly export script"
+          }
+        ],
+        "properties": {
+          "expiresInDays": {
+            "anyOf": [
+              {
+                "maximum": 365.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Days from creation until the key stops authenticating. Omitted means the key does not expire.",
+            "examples": [
+              90
+            ],
+            "title": "Expiresindays"
+          },
+          "name": {
+            "description": "Trimmed; must not be blank or contain control characters.",
+            "examples": [
+              "Nightly export script"
+            ],
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "ApiKeyCreate",
+        "type": "object"
+      },
+      "ApiKeyCreatedResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "apiKey": {
+            "description": "The raw key, shown exactly once in this response. Only its SHA-256 hash is stored, so it cannot be shown again; send it as the X-API-Key header.",
+            "examples": [
+              "hs_live_a1B2c3D4e5F6_replace-with-the-secret-shown-once"
+            ],
+            "title": "Apikey",
+            "type": "string"
+          },
+          "createdAt": {
+            "examples": [
+              "2027-01-02T05:43:00Z"
+            ],
+            "title": "Createdat",
+            "type": "string"
+          },
+          "expiresAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the key stops authenticating; null means it does not expire.",
+            "title": "Expiresat"
+          },
+          "id": {
+            "examples": [
+              "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+            ],
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "examples": [
+              "Nightly export script"
+            ],
+            "title": "Name",
+            "type": "string"
+          },
+          "prefix": {
+            "description": "Public lookup segment of the key; safe to display for identification.",
+            "examples": [
+              "a1B2c3D4e5F6"
+            ],
+            "title": "Prefix",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "prefix",
+          "apiKey",
+          "expiresAt",
+          "createdAt"
+        ],
+        "title": "ApiKeyCreatedResponse",
+        "type": "object"
+      },
+      "ApiKeyDeleteResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "message": {
+            "description": "Confirmation the key was revoked.",
+            "examples": [
+              "API key revoked successfully."
+            ],
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "title": "ApiKeyDeleteResponse",
+        "type": "object"
+      },
+      "ApiKeyResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": {
+            "examples": [
+              "2027-01-02T05:43:00Z"
+            ],
+            "title": "Createdat",
+            "type": "string"
+          },
+          "expiresAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the key stops authenticating; null means it does not expire.",
+            "title": "Expiresat"
+          },
+          "id": {
+            "examples": [
+              "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+            ],
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "isActive": {
+            "description": "True while the key is neither revoked nor expired.",
+            "title": "Isactive",
+            "type": "boolean"
+          },
+          "lastUsedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Last successful authentication, updated at most once a minute per key; null until first use.",
+            "title": "Lastusedat"
+          },
+          "name": {
+            "examples": [
+              "Nightly export script"
+            ],
+            "title": "Name",
+            "type": "string"
+          },
+          "prefix": {
+            "description": "Public lookup segment of the key; the raw key and its hash never appear.",
+            "examples": [
+              "a1B2c3D4e5F6"
+            ],
+            "title": "Prefix",
+            "type": "string"
+          },
+          "revokedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the key was revoked; null while it has not been.",
+            "title": "Revokedat"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "prefix",
+          "expiresAt",
+          "lastUsedAt",
+          "revokedAt",
+          "createdAt",
+          "isActive"
+        ],
+        "title": "ApiKeyResponse",
+        "type": "object"
       },
       "AreaCreate": {
         "additionalProperties": false,
@@ -1250,6 +1561,52 @@
         "title": "Envelope[AnalysisResultsResponse]",
         "type": "object"
       },
+      "Envelope_ApiKeyCreatedResponse_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ApiKeyCreatedResponse"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/EnvelopeMeta"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[ApiKeyCreatedResponse]",
+        "type": "object"
+      },
+      "Envelope_ApiKeyDeleteResponse_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ApiKeyDeleteResponse"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/EnvelopeMeta"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[ApiKeyDeleteResponse]",
+        "type": "object"
+      },
       "Envelope_AreaDeleteResponse_": {
         "additionalProperties": false,
         "properties": {
@@ -1532,6 +1889,33 @@
           "meta"
         ],
         "title": "Envelope[list[AnalysisResponse]]",
+        "type": "object"
+      },
+      "Envelope_list_ApiKeyResponse__": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/ApiKeyResponse"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/EnvelopeMeta"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[list[ApiKeyResponse]]",
         "type": "object"
       },
       "Envelope_list_AreaResponse__": {
@@ -2665,6 +3049,12 @@
       }
     },
     "securitySchemes": {
+      "ApiKeyAuth": {
+        "description": "API key created under /api-keys, sent as X-API-Key: hs_live_... Read-only: accepted only on the analysis read endpoints and the analysis export, never for writes or key management.",
+        "in": "header",
+        "name": "X-API-Key",
+        "type": "apiKey"
+      },
       "BearerAuth": {
         "bearerFormat": "JWT",
         "description": "Access token from login or refresh, sent as Authorization: Bearer <token>.",
@@ -3150,7 +3540,7 @@
     },
     "/api/v1/analyses": {
       "get": {
-        "description": "Only the caller's analyses, newest first by default. Filter by status or areaId; a filter that matches nothing, including an areaId belonging to another user, is a 200 with an empty data array and pagination metadata, not a 404. Sort by createdAt, name, or status, with a leading - for descending; ties break on id so paging cannot repeat or skip rows.",
+        "description": "Only the caller's analyses, newest first by default. Filter by status or areaId; a filter that matches nothing, including an areaId belonging to another user, is a 200 with an empty data array and pagination metadata, not a 404. Sort by createdAt, name, or status, with a leading - for descending; ties break on id so paging cannot repeat or skip rows. Authenticate with a bearer token or a read-only API key in the X-API-Key header, not both; sending both is a 400. API keys are accepted only on this and the other analysis read endpoints and the analysis export, never for writes.",
         "operationId": "list_analyses_api_v1_analyses_get",
         "parameters": [
           {
@@ -3273,7 +3663,7 @@
                 }
               }
             },
-            "description": "VALIDATION_ERROR: page, limit, sort, status, or areaId outside the allowed values."
+            "description": "VALIDATION_ERROR: page, limit, sort, status, or areaId outside the allowed values, or both a bearer token and an API key sent."
           },
           "401": {
             "content": {
@@ -3283,7 +3673,7 @@
                 }
               }
             },
-            "description": "UNAUTHORIZED: access token missing, invalid, or expired.",
+            "description": "UNAUTHORIZED: access token missing, invalid, or expired, or API key missing, malformed, expired, or revoked.",
             "headers": {
               "WWW-Authenticate": {
                 "description": "Authentication scheme the client should use.",
@@ -3327,6 +3717,9 @@
         "security": [
           {
             "BearerAuth": []
+          },
+          {
+            "ApiKeyAuth": []
           }
         ],
         "summary": "List the current user's analyses",
@@ -3408,7 +3801,7 @@
                 }
               }
             },
-            "description": "UNAUTHORIZED: access token missing, invalid, or expired.",
+            "description": "UNAUTHORIZED: access token missing, invalid, or expired, or API key missing, malformed, expired, or revoked.",
             "headers": {
               "WWW-Authenticate": {
                 "description": "Authentication scheme the client should use.",
@@ -3502,7 +3895,7 @@
     },
     "/api/v1/analyses/{analysisId}": {
       "get": {
-        "description": "Poll for status and stage. Poll at most every 2 seconds per analysis and stop on a terminal state (succeeded or failed). A failed analysis is a successful 200 carrying errorCode and errorMessage. Another user's analysis returns 404, not 403.",
+        "description": "Poll for status and stage. Poll at most every 2 seconds per analysis and stop on a terminal state (succeeded or failed). A failed analysis is a successful 200 carrying errorCode and errorMessage. Another user's analysis returns 404, not 403. Authenticate with a bearer token or a read-only API key in the X-API-Key header, not both; sending both is a 400. API keys are accepted only on this and the other analysis read endpoints and the analysis export, never for writes.",
         "operationId": "get_analysis_api_v1_analyses__analysisId__get",
         "parameters": [
           {
@@ -3540,7 +3933,7 @@
                 }
               }
             },
-            "description": "VALIDATION_ERROR: analysisId is not a valid UUID."
+            "description": "VALIDATION_ERROR: analysisId is not a valid UUID, or both a bearer token and an API key were sent."
           },
           "401": {
             "content": {
@@ -3550,7 +3943,7 @@
                 }
               }
             },
-            "description": "UNAUTHORIZED: access token missing, invalid, or expired.",
+            "description": "UNAUTHORIZED: access token missing, invalid, or expired, or API key missing, malformed, expired, or revoked.",
             "headers": {
               "WWW-Authenticate": {
                 "description": "Authentication scheme the client should use.",
@@ -3604,6 +3997,9 @@
         "security": [
           {
             "BearerAuth": []
+          },
+          {
+            "ApiKeyAuth": []
           }
         ],
         "summary": "Get an analysis",
@@ -3612,9 +4008,166 @@
         ]
       }
     },
+    "/api/v1/analyses/{analysisId}/export": {
+      "get": {
+        "description": "Downloads the succeeded analysis as a file attachment: format=json (the default) returns the analysis, statistics, provenance, and cells as one JSON document; format=csv returns comment rows carrying the analysis name, data mode, synthetic labelling, and provenance, then one row per cell. The body is the file itself, not the response envelope. Available only after the analysis succeeds; earlier requests return 409 INVALID_STATE. Another user's analysis returns 404, not 403. Authenticate with a bearer token or a read-only API key in the X-API-Key header, not both; sending both is a 400. API keys are accepted only on this and the other analysis read endpoints and the analysis export, never for writes.",
+        "operationId": "export_analysis_api_v1_analyses__analysisId__export_get",
+        "parameters": [
+          {
+            "description": "Analysis ID.",
+            "in": "path",
+            "name": "analysisId",
+            "required": true,
+            "schema": {
+              "description": "Analysis ID.",
+              "examples": [
+                "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+              ],
+              "format": "uuid",
+              "title": "Analysisid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Export file format: csv or json.",
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "description": "Export file format: csv or json.",
+              "enum": [
+                "csv",
+                "json"
+              ],
+              "examples": [
+                "csv"
+              ],
+              "title": "Format",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisExportResponse"
+                }
+              },
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The export file as an attachment. JSON matches the documented schema; CSV is text/csv with the same cells.",
+            "headers": {
+              "Content-Disposition": {
+                "description": "Attachment filename, heatscope-analysis-<id>.csv or .json.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "VALIDATION_ERROR: analysisId is not a valid UUID, format is not csv or json, or both a bearer token and an API key were sent."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "UNAUTHORIZED: access token missing, invalid, or expired, or API key missing, malformed, expired, or revoked.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Authentication scheme the client should use.",
+                "schema": {
+                  "example": "Bearer",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "NOT_FOUND: no such analysis, or it belongs to another user; the two are indistinguishable."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "INVALID_STATE: the analysis has not succeeded yet; details carry the current status. LIMIT_EXCEEDED: the export exceeds the configured row cap."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMITED: too many requests.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "example": 60,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR: an unexpected error occurred."
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "summary": "Export analysis results as CSV or JSON",
+        "tags": [
+          "analyses"
+        ]
+      }
+    },
     "/api/v1/analyses/{analysisId}/results": {
       "get": {
-        "description": "Statistics, full provenance, and the GeoJSON heatmap feature collection. Available only after the analysis succeeds; earlier requests return 409 INVALID_STATE with the current status. Synthetic content is labelled in provenance and on every cell. Results are immutable once succeeded: the response carries an ETag and Cache-Control: private, and a matching If-None-Match returns 304. Large responses are gzip-compressed when the client accepts it.",
+        "description": "Statistics, full provenance, and the GeoJSON heatmap feature collection. Available only after the analysis succeeds; earlier requests return 409 INVALID_STATE with the current status. Synthetic content is labelled in provenance and on every cell. Results are immutable once succeeded: the response carries an ETag and Cache-Control: private, and a matching If-None-Match returns 304. Large responses are gzip-compressed when the client accepts it. Authenticate with a bearer token or a read-only API key in the X-API-Key header, not both; sending both is a 400. API keys are accepted only on this and the other analysis read endpoints and the analysis export, never for writes.",
         "operationId": "get_analysis_results_api_v1_analyses__analysisId__results_get",
         "parameters": [
           {
@@ -3669,7 +4222,7 @@
                 }
               }
             },
-            "description": "VALIDATION_ERROR: analysisId is not a valid UUID."
+            "description": "VALIDATION_ERROR: analysisId is not a valid UUID, or both a bearer token and an API key were sent."
           },
           "401": {
             "content": {
@@ -3679,7 +4232,7 @@
                 }
               }
             },
-            "description": "UNAUTHORIZED: access token missing, invalid, or expired.",
+            "description": "UNAUTHORIZED: access token missing, invalid, or expired, or API key missing, malformed, expired, or revoked.",
             "headers": {
               "WWW-Authenticate": {
                 "description": "Authentication scheme the client should use.",
@@ -3743,11 +4296,334 @@
         "security": [
           {
             "BearerAuth": []
+          },
+          {
+            "ApiKeyAuth": []
           }
         ],
         "summary": "Get analysis results",
         "tags": [
           "analyses"
+        ]
+      }
+    },
+    "/api/v1/api-keys": {
+      "get": {
+        "description": "Only the caller's keys, newest first, including revoked and expired ones so their state stays visible. The raw key and its hash never appear; prefix identifies a key. A bearer token is required: an API key cannot list keys.",
+        "operationId": "list_api_keys_api_v1_api_keys_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_list_ApiKeyResponse__"
+                }
+              }
+            },
+            "description": "The caller's API keys."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "UNAUTHORIZED: access token missing, invalid, or expired. API keys cannot manage API keys; a bearer token is required.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Authentication scheme the client should use.",
+                "schema": {
+                  "example": "Bearer",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMITED: too many requests.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "example": 60,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR: an unexpected error occurred."
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "List the current user's API keys",
+        "tags": [
+          "api-keys"
+        ]
+      },
+      "post": {
+        "description": "Creates a read-only API key owned by the caller. The raw key is returned exactly once in this response and only its SHA-256 hash is stored, so copy it now; it cannot be shown again. Send it as the X-API-Key header on the analysis read endpoints and the analysis export. At most the configured number of active keys per user (10 by default); expired and revoked keys do not count. A bearer token is required: an API key cannot create keys.",
+        "operationId": "create_api_key_api_v1_api_keys_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApiKeyCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_ApiKeyCreatedResponse_"
+                }
+              }
+            },
+            "description": "API key created; the raw key appears only here."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "VALIDATION_ERROR: name blank, over 120 characters, or holding control characters, or expiresInDays outside 1 to 365."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "UNAUTHORIZED: access token missing, invalid, or expired. API keys cannot manage API keys; a bearer token is required.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Authentication scheme the client should use.",
+                "schema": {
+                  "example": "Bearer",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "LIMIT_EXCEEDED: the caller already has the maximum active API keys."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "PAYLOAD_TOO_LARGE: the request body exceeds the size limit."
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "UNSUPPORTED_MEDIA_TYPE: Content-Type must be application/json."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMITED: too many requests.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "example": 60,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR: an unexpected error occurred."
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Create an API key",
+        "tags": [
+          "api-keys"
+        ]
+      }
+    },
+    "/api/v1/api-keys/{keyId}": {
+      "delete": {
+        "description": "Revokes the caller's key with immediate effect on the next request. Revoking an already-revoked key returns the same 200, so a retry after a lost response is safe. Another user's key returns 404, not 403. No request body. A bearer token is required: an API key cannot revoke keys.",
+        "operationId": "revoke_api_key_api_v1_api_keys__keyId__delete",
+        "parameters": [
+          {
+            "description": "API key ID.",
+            "in": "path",
+            "name": "keyId",
+            "required": true,
+            "schema": {
+              "description": "API key ID.",
+              "examples": [
+                "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+              ],
+              "format": "uuid",
+              "title": "Keyid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_ApiKeyDeleteResponse_"
+                }
+              }
+            },
+            "description": "API key revoked, or already revoked."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "VALIDATION_ERROR: keyId is not a valid UUID, or a body was sent."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "UNAUTHORIZED: access token missing, invalid, or expired. API keys cannot manage API keys; a bearer token is required.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Authentication scheme the client should use.",
+                "schema": {
+                  "example": "Bearer",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "NOT_FOUND: no such API key, or it belongs to another user; the two are indistinguishable."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "PAYLOAD_TOO_LARGE: the request body exceeds the size limit."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMITED: too many requests.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "example": 60,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR: an unexpected error occurred."
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Revoke an API key",
+        "tags": [
+          "api-keys"
         ]
       }
     },
@@ -5708,6 +6584,10 @@
     {
       "description": "Monitoring rules and threshold alerts.",
       "name": "monitoring"
+    },
+    {
+      "description": "Read-only API keys for the analysis read endpoints and export.",
+      "name": "api-keys"
     }
   ]
 }

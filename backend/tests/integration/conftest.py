@@ -33,7 +33,7 @@ async def clean_database(integration_settings: Settings) -> AsyncIterator[None]:
     async with engine.begin() as connection:
         await connection.execute(
             text(
-                "TRUNCATE alerts, monitoring_rules, analysis_cells, analyses, "
+                "TRUNCATE alerts, monitoring_rules, api_keys, analysis_cells, analyses, "
                 "refresh_sessions, areas, users "
                 "RESTART IDENTITY CASCADE"
             )

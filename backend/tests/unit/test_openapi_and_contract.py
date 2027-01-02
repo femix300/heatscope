@@ -12,6 +12,7 @@ from app.core.config import Settings
 from app.core.pagination import MAX_PAGE, PaginationParams
 from app.core.rate_limit import RateLimitDecision
 from app.main import create_app
+from app.modules.api_keys.dependencies import get_read_current_user
 from app.modules.auth.dependencies import get_current_user
 from app.modules.auth.models import User
 from app.modules.auth.schemas import AuthResponse, RegisterRequest, UserResponse
@@ -78,6 +79,12 @@ async def test_openapi_describes_envelope_errors_and_bearer(client: AsyncClient)
         "bearerFormat": "JWT",
     }
 
+    api_key_scheme = spec["components"]["securitySchemes"]["ApiKeyAuth"]
+    assert api_key_scheme["type"] == "apiKey"
+    assert api_key_scheme["in"] == "header"
+    assert api_key_scheme["name"] == "X-API-Key"
+    assert "Read-only" in api_key_scheme["description"]
+
     operations = {
         (method, path): operation
         for path, path_item in spec["paths"].items()
@@ -99,11 +106,21 @@ async def test_openapi_describes_envelope_errors_and_bearer(client: AsyncClient)
         ("patch", "/api/v1/areas/{areaId}"),
         ("delete", "/api/v1/areas/{areaId}"),
         ("post", "/api/v1/analyses"),
+        ("post", "/api/v1/api-keys"),
+        ("get", "/api/v1/api-keys"),
+        ("delete", "/api/v1/api-keys/{keyId}"),
+    ):
+        assert operations[key]["security"] == [{"BearerAuth": []}], key
+    # Analysis reads and export accept either credential, never both:
+    # two alternative requirements, not one merged AND requirement.
+    for key in (
         ("get", "/api/v1/analyses"),
         ("get", "/api/v1/analyses/{analysisId}"),
         ("get", "/api/v1/analyses/{analysisId}/results"),
+        ("get", "/api/v1/analyses/{analysisId}/export"),
     ):
-        assert operations[key]["security"] == [{"BearerAuth": []}], key
+        assert operations[key]["security"] == [{"BearerAuth": []}, {"ApiKeyAuth": []}], key
+        assert "read-only API key" in operations[key]["description"], key
     for key in (
         ("post", "/api/v1/auth/register"),
         ("post", "/api/v1/auth/login"),
@@ -438,7 +455,7 @@ async def test_results_carry_etag_and_honour_if_none_match(
         id = uuid.uuid4()
 
     app.dependency_overrides[get_analysis_service] = lambda: StubService()
-    app.dependency_overrides[get_current_user] = lambda: StubUser()
+    app.dependency_overrides[get_read_current_user] = lambda: StubUser()
     try:
         first = await client.get(
             f"/api/v1/analyses/{analysis_id}/results",
@@ -520,7 +537,7 @@ async def test_list_analyses_http_contract(app: FastAPI, client: AsyncClient) ->
     assert unauthenticated.status_code == 401
 
     app.dependency_overrides[get_analysis_service] = lambda: StubService()
-    app.dependency_overrides[get_current_user] = lambda: StubUser()
+    app.dependency_overrides[get_read_current_user] = lambda: StubUser()
     try:
         listed = await client.get(
             "/api/v1/analyses",

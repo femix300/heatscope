@@ -324,3 +324,27 @@ class AnalysisResultsResponse(CamelModel):
     statistics: AnalysisStatistics
     provenance: AnalysisProvenance
     heatmap: HeatmapFeatureCollection
+
+
+class AnalysisExportCell(CamelModel):
+    cell_index: int
+    row: int
+    column: int
+    center_longitude: float
+    center_latitude: float
+    mean_celsius: float
+    min_celsius: float
+    max_celsius: float
+    heat_band: HeatBand
+    contains_synthetic: bool
+    area_km2: float
+    geometry: CellGeometry
+
+
+class AnalysisExportResponse(CamelModel):
+    """JSON export document: the download body itself, not the envelope."""
+
+    analysis: AnalysisResponse
+    statistics: AnalysisStatistics
+    provenance: AnalysisProvenance
+    cells: list[AnalysisExportCell]

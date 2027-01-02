@@ -39,6 +39,7 @@ from app.core.rate_limit import RateLimiter, RedisRateLimiter
 from app.core.security import BoundedPasswordHasher, PasswordHashing
 from app.db.session import create_engine, create_session_factory
 from app.modules.analyses.router import router as analyses_router
+from app.modules.api_keys.router import router as api_keys_router
 from app.modules.areas.router import router as areas_router
 from app.modules.auth.router import router as auth_router
 from app.modules.monitoring.router import alerts_router, rules_router
@@ -84,6 +85,10 @@ def create_app(
                 "name": "monitoring",
                 "description": "Monitoring rules and threshold alerts.",
             },
+            {
+                "name": "api-keys",
+                "description": ("Read-only API keys for the analysis read endpoints and export."),
+            },
         ],
         lifespan=lifespan,
     )
@@ -112,6 +117,7 @@ def create_app(
     api_router.include_router(analyses_router)
     api_router.include_router(rules_router)
     api_router.include_router(alerts_router)
+    api_router.include_router(api_keys_router)
     app.include_router(api_router, prefix=resolved_settings.api_v1_prefix)
     _install_openapi(app, resolved_settings)
     return app
@@ -135,6 +141,17 @@ def _install_openapi(app: FastAPI, settings: Settings) -> None:
             for operation in path_item.values():
                 if isinstance(operation, dict):
                     operation.get("responses", {}).pop("422", None)
+                    # Read endpoints accept a bearer token or an API key.
+                    # FastAPI merges the dependency schemes (an AND) with
+                    # the route's openapi_extra alternatives (an OR), which
+                    # duplicates each scheme; dedupe keeps the OR list.
+                    security = operation.get("security")
+                    if isinstance(security, list):
+                        deduped: list[dict[str, Any]] = []
+                        for requirement in security:
+                            if requirement not in deduped:
+                                deduped.append(requirement)
+                        operation["security"] = deduped
         components = schema.get("components", {}).get("schemas", {})
         components.pop("HTTPValidationError", None)
         components.pop("ValidationError", None)

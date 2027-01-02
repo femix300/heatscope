@@ -119,6 +119,69 @@ export type AnalysisCreate = {
 };
 
 /**
+ * AnalysisExportCell
+ */
+export type AnalysisExportCell = {
+    /**
+     * Areakm2
+     */
+    areaKm2: number;
+    /**
+     * Cellindex
+     */
+    cellIndex: number;
+    /**
+     * Centerlatitude
+     */
+    centerLatitude: number;
+    /**
+     * Centerlongitude
+     */
+    centerLongitude: number;
+    /**
+     * Column
+     */
+    column: number;
+    /**
+     * Containssynthetic
+     */
+    containsSynthetic: boolean;
+    geometry: CellGeometry;
+    heatBand: HeatBand;
+    /**
+     * Maxcelsius
+     */
+    maxCelsius: number;
+    /**
+     * Meancelsius
+     */
+    meanCelsius: number;
+    /**
+     * Mincelsius
+     */
+    minCelsius: number;
+    /**
+     * Row
+     */
+    row: number;
+};
+
+/**
+ * AnalysisExportResponse
+ *
+ * JSON export document: the download body itself, not the envelope.
+ */
+export type AnalysisExportResponse = {
+    analysis: AnalysisResponse;
+    /**
+     * Cells
+     */
+    cells: Array<AnalysisExportCell>;
+    provenance: AnalysisProvenance;
+    statistics: AnalysisStatistics;
+};
+
+/**
  * AnalysisProvenance
  */
 export type AnalysisProvenance = {
@@ -318,6 +381,120 @@ export type AnalysisStatistics = {
  * AnalysisStatus
  */
 export type AnalysisStatus = 'queued' | 'running' | 'succeeded' | 'failed';
+
+/**
+ * ApiKeyCreate
+ */
+export type ApiKeyCreate = {
+    /**
+     * Expiresindays
+     *
+     * Days from creation until the key stops authenticating. Omitted means the key does not expire.
+     */
+    expiresInDays?: number | null;
+    /**
+     * Name
+     *
+     * Trimmed; must not be blank or contain control characters.
+     */
+    name: string;
+};
+
+/**
+ * ApiKeyCreatedResponse
+ */
+export type ApiKeyCreatedResponse = {
+    /**
+     * Apikey
+     *
+     * The raw key, shown exactly once in this response. Only its SHA-256 hash is stored, so it cannot be shown again; send it as the X-API-Key header.
+     */
+    apiKey: string;
+    /**
+     * Createdat
+     */
+    createdAt: string;
+    /**
+     * Expiresat
+     *
+     * When the key stops authenticating; null means it does not expire.
+     */
+    expiresAt: string | null;
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Prefix
+     *
+     * Public lookup segment of the key; safe to display for identification.
+     */
+    prefix: string;
+};
+
+/**
+ * ApiKeyDeleteResponse
+ */
+export type ApiKeyDeleteResponse = {
+    /**
+     * Message
+     *
+     * Confirmation the key was revoked.
+     */
+    message: string;
+};
+
+/**
+ * ApiKeyResponse
+ */
+export type ApiKeyResponse = {
+    /**
+     * Createdat
+     */
+    createdAt: string;
+    /**
+     * Expiresat
+     *
+     * When the key stops authenticating; null means it does not expire.
+     */
+    expiresAt: string | null;
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Isactive
+     *
+     * True while the key is neither revoked nor expired.
+     */
+    isActive: boolean;
+    /**
+     * Lastusedat
+     *
+     * Last successful authentication, updated at most once a minute per key; null until first use.
+     */
+    lastUsedAt: string | null;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Prefix
+     *
+     * Public lookup segment of the key; the raw key and its hash never appear.
+     */
+    prefix: string;
+    /**
+     * Revokedat
+     *
+     * When the key was revoked; null while it has not been.
+     */
+    revokedAt: string | null;
+};
 
 /**
  * AreaCreate
@@ -623,6 +800,30 @@ export type EnvelopeAnalysisResultsResponse = {
 };
 
 /**
+ * Envelope[ApiKeyCreatedResponse]
+ */
+export type EnvelopeApiKeyCreatedResponse = {
+    data: ApiKeyCreatedResponse;
+    meta: EnvelopeMeta;
+    /**
+     * Success
+     */
+    success: true;
+};
+
+/**
+ * Envelope[ApiKeyDeleteResponse]
+ */
+export type EnvelopeApiKeyDeleteResponse = {
+    data: ApiKeyDeleteResponse;
+    meta: EnvelopeMeta;
+    /**
+     * Success
+     */
+    success: true;
+};
+
+/**
  * Envelope[AreaDeleteResponse]
  */
 export type EnvelopeAreaDeleteResponse = {
@@ -765,6 +966,21 @@ export type EnvelopeListAnalysisResponse = {
      * Data
      */
     data: Array<AnalysisResponse>;
+    meta: EnvelopeMeta;
+    /**
+     * Success
+     */
+    success: true;
+};
+
+/**
+ * Envelope[list[ApiKeyResponse]]
+ */
+export type EnvelopeListApiKeyResponse = {
+    /**
+     * Data
+     */
+    data: Array<ApiKeyResponse>;
     meta: EnvelopeMeta;
     /**
      * Success
@@ -1543,11 +1759,11 @@ export type ListAnalysesApiV1AnalysesGetData = {
 
 export type ListAnalysesApiV1AnalysesGetErrors = {
     /**
-     * VALIDATION_ERROR: page, limit, sort, status, or areaId outside the allowed values.
+     * VALIDATION_ERROR: page, limit, sort, status, or areaId outside the allowed values, or both a bearer token and an API key sent.
      */
     400: ErrorEnvelope;
     /**
-     * UNAUTHORIZED: access token missing, invalid, or expired.
+     * UNAUTHORIZED: access token missing, invalid, or expired, or API key missing, malformed, expired, or revoked.
      */
     401: ErrorEnvelope;
     /**
@@ -1592,7 +1808,7 @@ export type SubmitAnalysisApiV1AnalysesPostErrors = {
      */
     400: ErrorEnvelope;
     /**
-     * UNAUTHORIZED: access token missing, invalid, or expired.
+     * UNAUTHORIZED: access token missing, invalid, or expired, or API key missing, malformed, expired, or revoked.
      */
     401: ErrorEnvelope;
     /**
@@ -1648,11 +1864,11 @@ export type GetAnalysisApiV1AnalysesAnalysisIdGetData = {
 
 export type GetAnalysisApiV1AnalysesAnalysisIdGetErrors = {
     /**
-     * VALIDATION_ERROR: analysisId is not a valid UUID.
+     * VALIDATION_ERROR: analysisId is not a valid UUID, or both a bearer token and an API key were sent.
      */
     400: ErrorEnvelope;
     /**
-     * UNAUTHORIZED: access token missing, invalid, or expired.
+     * UNAUTHORIZED: access token missing, invalid, or expired, or API key missing, malformed, expired, or revoked.
      */
     401: ErrorEnvelope;
     /**
@@ -1680,6 +1896,65 @@ export type GetAnalysisApiV1AnalysesAnalysisIdGetResponses = {
 
 export type GetAnalysisApiV1AnalysesAnalysisIdGetResponse = GetAnalysisApiV1AnalysesAnalysisIdGetResponses[keyof GetAnalysisApiV1AnalysesAnalysisIdGetResponses];
 
+export type ExportAnalysisApiV1AnalysesAnalysisIdExportGetData = {
+    body?: never;
+    path: {
+        /**
+         * Analysisid
+         *
+         * Analysis ID.
+         */
+        analysisId: string;
+    };
+    query?: {
+        /**
+         * Format
+         *
+         * Export file format: csv or json.
+         */
+        format?: 'csv' | 'json';
+    };
+    url: '/api/v1/analyses/{analysisId}/export';
+};
+
+export type ExportAnalysisApiV1AnalysesAnalysisIdExportGetErrors = {
+    /**
+     * VALIDATION_ERROR: analysisId is not a valid UUID, format is not csv or json, or both a bearer token and an API key were sent.
+     */
+    400: ErrorEnvelope;
+    /**
+     * UNAUTHORIZED: access token missing, invalid, or expired, or API key missing, malformed, expired, or revoked.
+     */
+    401: ErrorEnvelope;
+    /**
+     * NOT_FOUND: no such analysis, or it belongs to another user; the two are indistinguishable.
+     */
+    404: ErrorEnvelope;
+    /**
+     * INVALID_STATE: the analysis has not succeeded yet; details carry the current status. LIMIT_EXCEEDED: the export exceeds the configured row cap.
+     */
+    409: ErrorEnvelope;
+    /**
+     * RATE_LIMITED: too many requests.
+     */
+    429: ErrorEnvelope;
+    /**
+     * INTERNAL_ERROR: an unexpected error occurred.
+     */
+    500: ErrorEnvelope;
+};
+
+export type ExportAnalysisApiV1AnalysesAnalysisIdExportGetError = ExportAnalysisApiV1AnalysesAnalysisIdExportGetErrors[keyof ExportAnalysisApiV1AnalysesAnalysisIdExportGetErrors];
+
+export type ExportAnalysisApiV1AnalysesAnalysisIdExportGetResponses = {
+    /**
+     * The export file as an attachment. JSON matches the documented schema; CSV is text/csv with the same cells.
+     */
+    200: AnalysisExportResponse;
+};
+
+export type ExportAnalysisApiV1AnalysesAnalysisIdExportGetResponse = ExportAnalysisApiV1AnalysesAnalysisIdExportGetResponses[keyof ExportAnalysisApiV1AnalysesAnalysisIdExportGetResponses];
+
 export type GetAnalysisResultsApiV1AnalysesAnalysisIdResultsGetData = {
     body?: never;
     path: {
@@ -1696,11 +1971,11 @@ export type GetAnalysisResultsApiV1AnalysesAnalysisIdResultsGetData = {
 
 export type GetAnalysisResultsApiV1AnalysesAnalysisIdResultsGetErrors = {
     /**
-     * VALIDATION_ERROR: analysisId is not a valid UUID.
+     * VALIDATION_ERROR: analysisId is not a valid UUID, or both a bearer token and an API key were sent.
      */
     400: ErrorEnvelope;
     /**
-     * UNAUTHORIZED: access token missing, invalid, or expired.
+     * UNAUTHORIZED: access token missing, invalid, or expired, or API key missing, malformed, expired, or revoked.
      */
     401: ErrorEnvelope;
     /**
@@ -1731,6 +2006,140 @@ export type GetAnalysisResultsApiV1AnalysesAnalysisIdResultsGetResponses = {
 };
 
 export type GetAnalysisResultsApiV1AnalysesAnalysisIdResultsGetResponse = GetAnalysisResultsApiV1AnalysesAnalysisIdResultsGetResponses[keyof GetAnalysisResultsApiV1AnalysesAnalysisIdResultsGetResponses];
+
+export type ListApiKeysApiV1ApiKeysGetData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/api-keys';
+};
+
+export type ListApiKeysApiV1ApiKeysGetErrors = {
+    /**
+     * UNAUTHORIZED: access token missing, invalid, or expired. API keys cannot manage API keys; a bearer token is required.
+     */
+    401: ErrorEnvelope;
+    /**
+     * RATE_LIMITED: too many requests.
+     */
+    429: ErrorEnvelope;
+    /**
+     * INTERNAL_ERROR: an unexpected error occurred.
+     */
+    500: ErrorEnvelope;
+};
+
+export type ListApiKeysApiV1ApiKeysGetError = ListApiKeysApiV1ApiKeysGetErrors[keyof ListApiKeysApiV1ApiKeysGetErrors];
+
+export type ListApiKeysApiV1ApiKeysGetResponses = {
+    /**
+     * The caller's API keys.
+     */
+    200: EnvelopeListApiKeyResponse;
+};
+
+export type ListApiKeysApiV1ApiKeysGetResponse = ListApiKeysApiV1ApiKeysGetResponses[keyof ListApiKeysApiV1ApiKeysGetResponses];
+
+export type CreateApiKeyApiV1ApiKeysPostData = {
+    body: ApiKeyCreate;
+    path?: never;
+    query?: never;
+    url: '/api/v1/api-keys';
+};
+
+export type CreateApiKeyApiV1ApiKeysPostErrors = {
+    /**
+     * VALIDATION_ERROR: name blank, over 120 characters, or holding control characters, or expiresInDays outside 1 to 365.
+     */
+    400: ErrorEnvelope;
+    /**
+     * UNAUTHORIZED: access token missing, invalid, or expired. API keys cannot manage API keys; a bearer token is required.
+     */
+    401: ErrorEnvelope;
+    /**
+     * LIMIT_EXCEEDED: the caller already has the maximum active API keys.
+     */
+    409: ErrorEnvelope;
+    /**
+     * PAYLOAD_TOO_LARGE: the request body exceeds the size limit.
+     */
+    413: ErrorEnvelope;
+    /**
+     * UNSUPPORTED_MEDIA_TYPE: Content-Type must be application/json.
+     */
+    415: ErrorEnvelope;
+    /**
+     * RATE_LIMITED: too many requests.
+     */
+    429: ErrorEnvelope;
+    /**
+     * INTERNAL_ERROR: an unexpected error occurred.
+     */
+    500: ErrorEnvelope;
+};
+
+export type CreateApiKeyApiV1ApiKeysPostError = CreateApiKeyApiV1ApiKeysPostErrors[keyof CreateApiKeyApiV1ApiKeysPostErrors];
+
+export type CreateApiKeyApiV1ApiKeysPostResponses = {
+    /**
+     * API key created; the raw key appears only here.
+     */
+    201: EnvelopeApiKeyCreatedResponse;
+};
+
+export type CreateApiKeyApiV1ApiKeysPostResponse = CreateApiKeyApiV1ApiKeysPostResponses[keyof CreateApiKeyApiV1ApiKeysPostResponses];
+
+export type RevokeApiKeyApiV1ApiKeysKeyIdDeleteData = {
+    body?: never;
+    path: {
+        /**
+         * Keyid
+         *
+         * API key ID.
+         */
+        keyId: string;
+    };
+    query?: never;
+    url: '/api/v1/api-keys/{keyId}';
+};
+
+export type RevokeApiKeyApiV1ApiKeysKeyIdDeleteErrors = {
+    /**
+     * VALIDATION_ERROR: keyId is not a valid UUID, or a body was sent.
+     */
+    400: ErrorEnvelope;
+    /**
+     * UNAUTHORIZED: access token missing, invalid, or expired. API keys cannot manage API keys; a bearer token is required.
+     */
+    401: ErrorEnvelope;
+    /**
+     * NOT_FOUND: no such API key, or it belongs to another user; the two are indistinguishable.
+     */
+    404: ErrorEnvelope;
+    /**
+     * PAYLOAD_TOO_LARGE: the request body exceeds the size limit.
+     */
+    413: ErrorEnvelope;
+    /**
+     * RATE_LIMITED: too many requests.
+     */
+    429: ErrorEnvelope;
+    /**
+     * INTERNAL_ERROR: an unexpected error occurred.
+     */
+    500: ErrorEnvelope;
+};
+
+export type RevokeApiKeyApiV1ApiKeysKeyIdDeleteError = RevokeApiKeyApiV1ApiKeysKeyIdDeleteErrors[keyof RevokeApiKeyApiV1ApiKeysKeyIdDeleteErrors];
+
+export type RevokeApiKeyApiV1ApiKeysKeyIdDeleteResponses = {
+    /**
+     * API key revoked, or already revoked.
+     */
+    200: EnvelopeApiKeyDeleteResponse;
+};
+
+export type RevokeApiKeyApiV1ApiKeysKeyIdDeleteResponse = RevokeApiKeyApiV1ApiKeysKeyIdDeleteResponses[keyof RevokeApiKeyApiV1ApiKeysKeyIdDeleteResponses];
 
 export type ListAreasApiV1AreasGetData = {
     body?: never;

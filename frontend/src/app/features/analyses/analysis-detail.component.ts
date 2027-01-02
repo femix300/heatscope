@@ -26,6 +26,13 @@ import {
   stageLabel,
   statusLabel,
 } from '../../shared/format';
+import {
+  exportErrorMessage,
+  fallbackExportFilename,
+  filenameFromContentDisposition,
+  saveBlob,
+  type AnalysisExportFormat,
+} from './analysis-export';
 import { isTerminalStatus, pollAnalysis, stageTimeline } from './analysis-polling';
 import { AnalysisHeatmapComponent } from './heatmap.component';
 import { bandCountData } from './results-charts';
@@ -161,6 +168,35 @@ import { ResultsChartsComponent } from './results-charts.component';
         </section>
 
         @if (current.status === 'succeeded') {
+          <section class="card panel" aria-labelledby="export-heading">
+            <h2 id="export-heading">Export</h2>
+            <p class="muted">
+              Download this analysis, including its statistics, provenance, and grid cells.
+              Synthetic and hybrid values stay labelled in the export.
+            </p>
+            <div class="export-actions">
+              <button
+                type="button"
+                class="button button-secondary"
+                [disabled]="downloading() !== null"
+                (click)="downloadExport('csv')"
+              >
+                {{ downloading() === 'csv' ? 'Preparing CSV...' : 'Download CSV' }}
+              </button>
+              <button
+                type="button"
+                class="button button-secondary"
+                [disabled]="downloading() !== null"
+                (click)="downloadExport('json')"
+              >
+                {{ downloading() === 'json' ? 'Preparing JSON...' : 'Download JSON' }}
+              </button>
+            </div>
+            @if (exportError(); as message) {
+              <p class="alert alert-error" role="alert">{{ message }}</p>
+            }
+          </section>
+
           @if (resultsLoading()) {
             <section class="card loading-state" aria-live="polite">
               <h2>Loading results</h2>
@@ -404,6 +440,11 @@ import { ResultsChartsComponent } from './results-charts.component';
       color: var(--muted);
       text-align: left;
     }
+    .export-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.6rem;
+    }
   `,
 })
 export class AnalysisDetailComponent implements OnInit {
@@ -420,6 +461,8 @@ export class AnalysisDetailComponent implements OnInit {
   protected readonly resultsLoading = signal(false);
   protected readonly resultsError = signal<string | null>(null);
   protected readonly results = signal<AnalysisResultsResponse | null>(null);
+  protected readonly downloading = signal<AnalysisExportFormat | null>(null);
+  protected readonly exportError = signal<string | null>(null);
 
   protected readonly statusLabel = statusLabel;
   protected readonly stageLabel = stageLabel;
@@ -438,6 +481,7 @@ export class AnalysisDetailComponent implements OnInit {
 
   private polling: Subscription | null = null;
   private resultsRequestedFor: string | null = null;
+  private exportGeneration = 0;
 
   constructor() {
     this.destroyRef.onDestroy(() => this.polling?.unsubscribe());
@@ -509,6 +553,45 @@ export class AnalysisDetailComponent implements OnInit {
           this.resultsRequestedFor = null;
           this.resultsError.set(apiErrorMessage(error, 'Could not load results. Try again.'));
           this.resultsLoading.set(false);
+        },
+      });
+  }
+
+  protected downloadExport(format: AnalysisExportFormat): void {
+    if (this.downloading() !== null) {
+      return;
+    }
+    const id = this.analysisId();
+    const generation = ++this.exportGeneration;
+    this.downloading.set(format);
+    this.exportError.set(null);
+    this.analysesApi
+      .exportAnalysis(id, format)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (response) => {
+          this.downloading.set(null);
+          if (!response.body) {
+            this.exportError.set(`The ${format.toUpperCase()} export came back empty. Try again.`);
+            return;
+          }
+          const filename =
+            filenameFromContentDisposition(response.headers.get('Content-Disposition')) ??
+            fallbackExportFilename(id, format);
+          saveBlob(response.body, filename);
+        },
+        error: (error: unknown) => {
+          this.downloading.set(null);
+          // Blob error bodies need reading before the server message is
+          // visible; exportErrorMessage falls back when there is none.
+          void exportErrorMessage(
+            error,
+            `Could not download the ${format.toUpperCase()} export. Try again.`,
+          ).then((message) => {
+            if (generation === this.exportGeneration) {
+              this.exportError.set(message);
+            }
+          });
         },
       });
   }

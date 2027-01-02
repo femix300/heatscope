@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { HttpErrorResponse } from '@angular/common/http';
+import { HttpErrorResponse, HttpHeaders, HttpResponse } from '@angular/common/http';
 import { Observable, of, throwError } from 'rxjs';
 
 import type { AnalysisResponse, AnalysisResultsResponse } from '../../api/generated/types.gen';
@@ -122,6 +122,16 @@ async function renderDetail(analysis: AnalysisResponse) {
   const api = {
     get: vi.fn(() => of(analysis)),
     results: vi.fn(() => of(results)),
+    exportAnalysis: vi.fn((_id: string, format: 'csv' | 'json') =>
+      of(
+        new HttpResponse<Blob>({
+          body: new Blob(['export-body']),
+          headers: new HttpHeaders({
+            'Content-Disposition': `attachment; filename="server-export.${format}"`,
+          }),
+        }),
+      ),
+    ),
   };
   await TestBed.configureTestingModule({
     imports: [AnalysisDetailComponent],
@@ -168,6 +178,7 @@ describe('AnalysisDetailComponent', () => {
     const text = element.textContent ?? '';
     expect(text).toContain('This analysis failed.');
     expect(text).toContain('The weather provider could not be reached.');
+    expect(text).not.toContain('Download CSV');
     expect(api.results).not.toHaveBeenCalled();
     fixture.destroy();
   });
@@ -232,6 +243,65 @@ describe('AnalysisDetailComponent', () => {
     expect(text).not.toContain('checking for updates');
     expect(text).not.toContain('Could not load this analysis');
     expect(calls).toBe(2);
+    fixture.destroy();
+  });
+
+  it('downloads CSV and JSON exports using the server filename', async () => {
+    URL.createObjectURL = vi.fn(() => 'blob:export-url');
+    URL.revokeObjectURL = vi.fn();
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => undefined);
+    const { fixture, api, element } = await renderDetail(succeeded);
+    const buttons = [...element.querySelectorAll('button')];
+    const csvButton = buttons.find((button) => button.textContent?.trim() === 'Download CSV');
+    const jsonButton = buttons.find((button) => button.textContent?.trim() === 'Download JSON');
+    expect(csvButton).toBeDefined();
+    expect(jsonButton).toBeDefined();
+
+    csvButton?.click();
+    fixture.detectChanges();
+    expect(api.exportAnalysis).toHaveBeenCalledWith('analysis-1', 'csv');
+    expect(click).toHaveBeenCalledTimes(1);
+    expect((click.mock.instances[0] as HTMLAnchorElement).download).toBe('server-export.csv');
+
+    jsonButton?.click();
+    fixture.detectChanges();
+    expect(api.exportAnalysis).toHaveBeenCalledWith('analysis-1', 'json');
+    expect(click).toHaveBeenCalledTimes(2);
+    expect((click.mock.instances[1] as HTMLAnchorElement).download).toBe('server-export.json');
+    click.mockRestore();
+    fixture.destroy();
+  });
+
+  it('shows the server message when an export fails', async () => {
+    const { fixture, api, element } = await renderDetail(succeeded);
+    api.exportAnalysis.mockReturnValue(
+      throwError(
+        () =>
+          new HttpErrorResponse({
+            status: 409,
+            error: new Blob(
+              [
+                JSON.stringify({
+                  success: false,
+                  error: { code: 'CONFLICT', message: 'Export is not ready yet.' },
+                }),
+              ],
+              { type: 'application/json' },
+            ),
+          }),
+      ),
+    );
+    const csvButton = [...element.querySelectorAll('button')].find(
+      (button) => button.textContent?.trim() === 'Download CSV',
+    );
+    csvButton?.click();
+    // The blob error body is read asynchronously before the message shows.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    fixture.detectChanges();
+    expect(element.textContent).toContain('Export is not ready yet.');
+    expect(csvButton?.disabled).toBe(false);
     fixture.destroy();
   });
 });

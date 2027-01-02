@@ -1,5 +1,5 @@
 import uuid
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Header, Path, Query, Request
 from fastapi.responses import JSONResponse, Response
@@ -16,22 +16,37 @@ from app.core.envelope import (
     unsupported_media_type_response,
     validation_response,
 )
-from app.core.errors import ErrorDetail, ValidationAppError
+from app.core.errors import ErrorDetail, LimitExceededError, ValidationAppError
 from app.core.pagination import PaginationParams, get_pagination_params, pagination_meta
 from app.modules.analyses.dependencies import AnalysisServiceDep
+from app.modules.analyses.export import render_csv_export, render_json_export
 from app.modules.analyses.models import AnalysisStatus
 from app.modules.analyses.schemas import (
     AnalysisCreate,
+    AnalysisExportResponse,
     AnalysisResponse,
     AnalysisResultsResponse,
     AnalysisSort,
 )
 from app.modules.analyses.service import AnalysisResult, AnalysisResults
+from app.modules.api_keys.dependencies import ReadCurrentUser
 from app.modules.auth.dependencies import CurrentUser, SettingsDep
 
 router = APIRouter(prefix="/analyses", tags=["analyses"])
 
-_UNAUTHORIZED = "UNAUTHORIZED: access token missing, invalid, or expired."
+_UNAUTHORIZED = (
+    "UNAUTHORIZED: access token missing, invalid, or expired, or API key "
+    "missing, malformed, expired, or revoked."
+)
+_READ_AUTH = (
+    " Authenticate with a bearer token or a read-only API key in the "
+    "X-API-Key header, not both; sending both is a 400. API keys are "
+    "accepted only on this and the other analysis read endpoints and the "
+    "analysis export, never for writes."
+)
+# Either credential alone authenticates; FastAPI would otherwise merge the
+# two schemes into one AND requirement.
+_READ_SECURITY: dict[str, Any] = {"security": [{"BearerAuth": []}, {"ApiKeyAuth": []}]}
 _NOT_FOUND = (
     "NOT_FOUND: no such analysis, or it belongs to another user; the two are indistinguishable."
 )
@@ -214,8 +229,9 @@ async def submit_analysis(
         "areaId belonging to another user, is a 200 with an empty data "
         "array and pagination metadata, not a 404. Sort by createdAt, "
         "name, or status, with a leading - for descending; ties break "
-        "on id so paging cannot repeat or skip rows."
+        "on id so paging cannot repeat or skip rows." + _READ_AUTH
     ),
+    openapi_extra=_READ_SECURITY,
     response_model=Envelope[list[AnalysisResponse]],
     responses={
         200: {
@@ -223,7 +239,8 @@ async def submit_analysis(
             "description": "Page of analyses with pagination metadata.",
         },
         400: validation_response(
-            "VALIDATION_ERROR: page, limit, sort, status, or areaId outside the allowed values."
+            "VALIDATION_ERROR: page, limit, sort, status, or areaId outside "
+            "the allowed values, or both a bearer token and an API key sent."
         ),
         401: unauthorized_response(_UNAUTHORIZED),
         429: rate_limited_response(),
@@ -232,7 +249,7 @@ async def submit_analysis(
 )
 async def list_analyses(
     service: AnalysisServiceDep,
-    current_user: CurrentUser,
+    current_user: ReadCurrentUser,
     pagination: Annotated[PaginationParams, Depends(get_pagination_params)],
     sort: Annotated[
         AnalysisSort,
@@ -275,12 +292,16 @@ async def list_analyses(
         "Poll for status and stage. Poll at most every 2 seconds per "
         "analysis and stop on a terminal state (succeeded or failed). A "
         "failed analysis is a successful 200 carrying errorCode and "
-        "errorMessage. Another user's analysis returns 404, not 403."
+        "errorMessage. Another user's analysis returns 404, not 403." + _READ_AUTH
     ),
+    openapi_extra=_READ_SECURITY,
     response_model=Envelope[AnalysisResponse],
     responses={
         200: {"model": Envelope[AnalysisResponse], "description": "The analysis."},
-        400: validation_response("VALIDATION_ERROR: analysisId is not a valid UUID."),
+        400: validation_response(
+            "VALIDATION_ERROR: analysisId is not a valid UUID, or both a "
+            "bearer token and an API key were sent."
+        ),
         401: unauthorized_response(_UNAUTHORIZED),
         404: error_response(_NOT_FOUND),
         429: rate_limited_response(),
@@ -290,7 +311,7 @@ async def list_analyses(
 async def get_analysis(
     analysis_id: AnalysisIdPath,
     service: AnalysisServiceDep,
-    current_user: CurrentUser,
+    current_user: ReadCurrentUser,
 ) -> JSONResponse:
     result = await service.get_analysis(current_user.id, analysis_id)
     return JSONResponse(content=success_envelope(_analysis_body(result)))
@@ -322,8 +343,9 @@ def _etag_matches(if_none_match: str | None, etag: str) -> bool:
         "Results are immutable once succeeded: the response carries an "
         "ETag and Cache-Control: private, and a matching If-None-Match "
         "returns 304. Large responses are gzip-compressed when the "
-        "client accepts it."
+        "client accepts it." + _READ_AUTH
     ),
+    openapi_extra=_READ_SECURITY,
     response_model=Envelope[AnalysisResultsResponse],
     responses={
         200: {
@@ -341,7 +363,10 @@ def _etag_matches(if_none_match: str | None, etag: str) -> bool:
             },
         },
         304: {"description": "If-None-Match matched the current ETag; no body."},
-        400: validation_response("VALIDATION_ERROR: analysisId is not a valid UUID."),
+        400: validation_response(
+            "VALIDATION_ERROR: analysisId is not a valid UUID, or both a "
+            "bearer token and an API key were sent."
+        ),
         401: unauthorized_response(_UNAUTHORIZED),
         404: error_response(_NOT_FOUND),
         409: error_response(
@@ -355,7 +380,7 @@ async def get_analysis_results(
     request: Request,
     analysis_id: AnalysisIdPath,
     service: AnalysisServiceDep,
-    current_user: CurrentUser,
+    current_user: ReadCurrentUser,
 ) -> Response:
     results = await service.get_results(current_user.id, analysis_id)
     etag = _results_etag(results)
@@ -363,3 +388,85 @@ async def get_analysis_results(
     if _etag_matches(request.headers.get("if-none-match"), etag):
         return Response(status_code=304, headers=headers)
     return JSONResponse(content=success_envelope(_results_body(results)), headers=headers)
+
+
+@router.get(
+    "/{analysisId}/export",
+    summary="Export analysis results as CSV or JSON",
+    description=(
+        "Downloads the succeeded analysis as a file attachment: "
+        "format=json (the default) returns the analysis, statistics, "
+        "provenance, and cells as one JSON document; format=csv returns "
+        "comment rows carrying the analysis name, data mode, synthetic "
+        "labelling, and provenance, then one row per cell. The body is "
+        "the file itself, not the response envelope. Available only "
+        "after the analysis succeeds; earlier requests return 409 "
+        "INVALID_STATE. Another user's analysis returns 404, not 403." + _READ_AUTH
+    ),
+    openapi_extra=_READ_SECURITY,
+    responses={
+        200: {
+            "model": AnalysisExportResponse,
+            "description": (
+                "The export file as an attachment. JSON matches the "
+                "documented schema; CSV is text/csv with the same cells."
+            ),
+            "content": {
+                "text/csv": {"schema": {"type": "string"}},
+            },
+            "headers": {
+                "Content-Disposition": {
+                    "schema": {"type": "string"},
+                    "description": "Attachment filename, heatscope-analysis-<id>.csv or .json.",
+                }
+            },
+        },
+        400: validation_response(
+            "VALIDATION_ERROR: analysisId is not a valid UUID, format is "
+            "not csv or json, or both a bearer token and an API key were sent."
+        ),
+        401: unauthorized_response(_UNAUTHORIZED),
+        404: error_response(_NOT_FOUND),
+        409: error_response(
+            "INVALID_STATE: the analysis has not succeeded yet; details carry "
+            "the current status. LIMIT_EXCEEDED: the export exceeds the "
+            "configured row cap."
+        ),
+        429: rate_limited_response(),
+        500: internal_error_response(),
+    },
+)
+async def export_analysis(
+    analysis_id: AnalysisIdPath,
+    service: AnalysisServiceDep,
+    current_user: ReadCurrentUser,
+    settings: SettingsDep,
+    export_format: Annotated[
+        Literal["csv", "json"],
+        Query(
+            alias="format",
+            description="Export file format: csv or json.",
+            examples=["csv"],
+        ),
+    ] = "json",
+) -> Response:
+    results = await service.get_results(current_user.id, analysis_id)
+    if len(results.cells) > settings.export_max_rows:
+        raise LimitExceededError(
+            f"This export has {len(results.cells)} cells; "
+            f"the limit is {settings.export_max_rows} rows."
+        )
+    # The filename carries only the UUID, never the user-supplied name, so
+    # no name can break or spoof the Content-Disposition header.
+    filename = f"heatscope-analysis-{results.analysis.id}.{export_format}"
+    headers = {"Content-Disposition": f'attachment; filename="{filename}"'}
+    if export_format == "csv":
+        return Response(
+            content=render_csv_export(results),
+            media_type="text/csv",
+            headers=headers,
+        )
+    return JSONResponse(
+        content=render_json_export(results, _analysis_body(results.analysis)),
+        headers=headers,
+    )

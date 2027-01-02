@@ -8,6 +8,7 @@ from app.modules.analyses.models import (
     AnalysisStage,
     AnalysisStatus,
 )
+from app.modules.api_keys.models import ApiKey
 from app.modules.areas.models import Area
 from app.modules.auth.models import RefreshSession, User
 from app.modules.monitoring.models import Alert, MonitoringRule
@@ -599,3 +600,57 @@ class FakeMonitoringRepository:
                 alert.updated_at = read_at
                 updated += 1
         return updated
+
+
+class FakeApiKeyRepository:
+    """In-memory keys; prefix uniqueness mirrors the database constraint."""
+
+    def __init__(self, users: dict[uuid.UUID, User] | None = None) -> None:
+        self._users = users if users is not None else {}
+        self.keys: dict[uuid.UUID, ApiKey] = {}
+        self._tick = 0
+
+    def _now(self) -> datetime:
+        self._tick += 1
+        return datetime(2027, 1, 2, tzinfo=UTC) + timedelta(seconds=self._tick)
+
+    async def lock_owner(self, owner_id: uuid.UUID) -> None:
+        return None
+
+    async def count_active(self, owner_id: uuid.UUID, now: datetime) -> int:
+        return sum(
+            1
+            for key in self.keys.values()
+            if key.owner_id == owner_id
+            and key.revoked_at is None
+            and (key.expires_at is None or key.expires_at > now)
+        )
+
+    async def create(self, api_key: ApiKey) -> ApiKey:
+        now = self._now()
+        api_key.created_at = now
+        api_key.updated_at = now
+        self.keys[api_key.id] = api_key
+        return api_key
+
+    async def list_for_owner(self, owner_id: uuid.UUID) -> list[ApiKey]:
+        owned = [key for key in self.keys.values() if key.owner_id == owner_id]
+        owned.sort(key=lambda key: (key.created_at, key.id), reverse=True)
+        return owned
+
+    async def get_for_owner(self, key_id: uuid.UUID, owner_id: uuid.UUID) -> ApiKey | None:
+        key = self.keys.get(key_id)
+        if key is None or key.owner_id != owner_id:
+            return None
+        return key
+
+    async def get_by_prefix(self, prefix: str) -> tuple[ApiKey, User] | None:
+        key = next((k for k in self.keys.values() if k.prefix == prefix), None)
+        if key is None or key.owner_id not in self._users:
+            return None
+        return key, self._users[key.owner_id]
+
+    async def update(self, api_key: ApiKey) -> ApiKey:
+        api_key.updated_at = self._now()
+        self.keys[api_key.id] = api_key
+        return api_key
