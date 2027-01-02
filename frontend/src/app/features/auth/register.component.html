@@ -1,22 +1,28 @@
 <section class="auth-page">
-  <div class="auth-intro">
+  <div class="auth-intro rise">
     <a class="brand" routerLink="/login" aria-label="HeatScope">
-      <span class="brand-mark" aria-hidden="true"></span>
-      <span>HeatScope</span>
+      <app-brand />
     </a>
-    <h1>Create your HeatScope account.</h1>
-    <p>
-      Your areas and analyses are private to your account. Synthetic values are labelled wherever
-      they appear.
+    <p class="eyebrow auth-eyebrow">Urban heat intelligence</p>
+    <h1>Lagos is heating up. <span class="accent">See where.</span></h1>
+    <p class="auth-lede">
+      Create your account. Your areas and analyses are private to you, and synthetic values are
+      labelled wherever they appear.
     </p>
-    <ul>
-      <li>Draw study areas on a Lagos-centred map</li>
-      <li>Run real, synthetic, or hybrid analyses</li>
-      <li>Inspect statistics, heatmaps, and provenance</li>
+    <div class="heat-scale" aria-hidden="true">
+      <span class="heat-bar"></span>
+      <span class="heat-labels"
+        ><span>Low</span><span>Moderate</span><span>High</span><span>Very high</span></span
+      >
+    </div>
+    <ul class="auth-points">
+      <li><span class="point-index">01</span> Draw study areas on a Lagos-centred map</li>
+      <li><span class="point-index">02</span> Run real, synthetic, or hybrid analyses</li>
+      <li><span class="point-index">03</span> Inspect statistics, heatmaps, and provenance</li>
     </ul>
   </div>
 
-  <div class="card auth-card">
+  <div class="card auth-card rise">
     <h2>Create account</h2>
     <p class="muted">Registration does not sign you in. You will log in next.</p>
 

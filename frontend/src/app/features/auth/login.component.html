@@ -1,22 +1,28 @@
 <section class="auth-page">
-  <div class="auth-intro">
+  <div class="auth-intro rise">
     <a class="brand" routerLink="/login" aria-label="HeatScope">
-      <span class="brand-mark" aria-hidden="true"></span>
-      <span>HeatScope</span>
+      <app-brand />
     </a>
-    <h1>Urban heat, measured and modelled in the open.</h1>
-    <p>
+    <p class="eyebrow auth-eyebrow">Urban heat intelligence</p>
+    <h1>Lagos is heating up. <span class="accent">See where.</span></h1>
+    <p class="auth-lede">
       Draw an area, run a temperature analysis, and see exactly which values came from archive data
       and which were generated.
     </p>
-    <ul>
-      <li>Real ERA5 archive baselines through Open-Meteo</li>
-      <li>Synthetic spatial variation always labelled</li>
-      <li>GeoJSON heatmaps with full provenance</li>
+    <div class="heat-scale" aria-hidden="true">
+      <span class="heat-bar"></span>
+      <span class="heat-labels"
+        ><span>Low</span><span>Moderate</span><span>High</span><span>Very high</span></span
+      >
+    </div>
+    <ul class="auth-points">
+      <li><span class="point-index">01</span> Real ERA5 archive baselines through Open-Meteo</li>
+      <li><span class="point-index">02</span> Synthetic spatial variation always labelled</li>
+      <li><span class="point-index">03</span> GeoJSON heatmaps with full provenance</li>
     </ul>
   </div>
 
-  <div class="card auth-card">
+  <div class="card auth-card rise">
     <h2>Log in</h2>
     <p class="muted">Use the account you registered with HeatScope.</p>
 

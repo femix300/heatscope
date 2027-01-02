@@ -3,7 +3,11 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { of } from 'rxjs';
 
-import type { AnalysisResponse, AreaResponse } from '../../api/generated/types.gen';
+import type {
+  AnalysisResponse,
+  AnalysisResultsResponse,
+  AreaResponse,
+} from '../../api/generated/types.gen';
 import { AnalysesApiService } from '../../core/api/analyses-api.service';
 import { AreasApiService } from '../../core/api/areas-api.service';
 import type { Page } from '../../core/api/page';
@@ -53,12 +57,50 @@ const analysis: AnalysisResponse = {
   updatedAt: '2026-12-29T08:02:00Z',
 };
 
+const results: AnalysisResultsResponse = {
+  analysisId: 'analysis-1',
+  status: 'succeeded',
+  dataMode: 'hybrid',
+  statistics: {
+    meanCelsius: 32.4,
+    minCelsius: 28.1,
+    maxCelsius: 37.9,
+    cellCount: 42,
+    bandCounts: { low: 5, moderate: 12, high: 17, veryHigh: 8 },
+    heatThresholds: { moderateCelsius: 30, highCelsius: 33, veryHighCelsius: 36 },
+  },
+  provenance: {
+    provider: 'open-meteo',
+    dataset: 'era5',
+    dataMode: 'hybrid',
+    startDate: '2026-12-16',
+    endDate: '2026-12-22',
+    retrievedAt: '2026-12-29T08:01:30Z',
+    containsSynthetic: true,
+    sourceResolutionMeters: 9000,
+    syntheticSeed: 1234,
+    syntheticVersion: 2,
+    attribution: 'Weather data by Open-Meteo',
+    cacheHit: true,
+    observationCount: 168,
+  },
+  heatmap: { type: 'FeatureCollection', features: [] },
+};
+
 async function renderDashboard(areas: AreaResponse[], analyses: AnalysisResponse[]) {
   TestBed.resetTestingModule();
   const analysesApi = {
-    list: vi.fn((query: { status?: string }) =>
-      of(page(analyses, query.status === 'succeeded' ? 3 : query.status ? 1 : 7)),
+    list: vi.fn((query: { status?: string; sort?: string }) =>
+      of(
+        page(
+          query.sort === '-createdAt' && query.status === 'succeeded'
+            ? analyses.slice(0, 1)
+            : analyses,
+          query.status === 'succeeded' ? 3 : query.status ? 1 : 7,
+        ),
+      ),
     ),
+    results: vi.fn(() => of(results)),
   };
   const areasApi = { list: vi.fn(() => of(page(areas, areas.length))) };
   const user = signal<{ id: string; displayName: string; email: string } | null>({
@@ -82,7 +124,7 @@ async function renderDashboard(areas: AreaResponse[], analyses: AnalysisResponse
   }).compileComponents();
   const fixture = TestBed.createComponent(DashboardComponent);
   fixture.detectChanges();
-  return { fixture, user, areasApi };
+  return { fixture, user, areasApi, analysesApi };
 }
 
 describe('DashboardComponent', () => {
@@ -96,6 +138,10 @@ describe('DashboardComponent', () => {
     expect(text).toContain('Monitoring rules');
     expect(text).toContain('Unread alerts');
     expect(text).toContain('2');
+    expect(text).toContain('Latest analysis');
+    expect(text).toContain('32.4');
+    expect(text).toContain('Area-weighted mean temperature');
+    expect(text).toContain('View full provenance');
   });
 
   it('shows empty states with creation links', async () => {
@@ -103,6 +149,13 @@ describe('DashboardComponent', () => {
     const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
     expect(text).toContain('No areas yet');
     expect(text).toContain('No analyses yet');
+  });
+
+  it('shows the hero empty state and fetches no results without a completed analysis', async () => {
+    const { fixture, analysesApi } = await renderDashboard([], []);
+    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+    expect(text).toContain('No completed analysis yet');
+    expect(analysesApi.results).not.toHaveBeenCalled();
   });
 
   it('reloads for the new user when the signed-in identity changes', async () => {

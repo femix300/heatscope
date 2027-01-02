@@ -6,6 +6,7 @@ import { finalize } from 'rxjs';
 import type { RegisterRequest } from '../../api/generated/types.gen';
 import { apiErrorMessage } from '../../core/api-error';
 import { AuthService } from '../../core/auth.service';
+import { BrandComponent } from '../../shared/brand.component';
 import {
   applyServerFieldErrors,
   clearServerErrors,
@@ -17,7 +18,7 @@ import {
 
 @Component({
   selector: 'app-register',
-  imports: [ReactiveFormsModule, RouterLink],
+  imports: [ReactiveFormsModule, RouterLink, BrandComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './register.component.html',
   styleUrl: './auth-page.css',
